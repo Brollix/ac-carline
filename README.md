@@ -113,7 +113,7 @@ On a dry road none of this applies.
 | **Drive** | Show the line, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
 | **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
 | **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, aggressive learning, reset and the track map |
-| **About** | Version, author and Discord for feedback, diagnostics switch |
+| **About** | Version, author and Discord for feedback |
 
 The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it.
 

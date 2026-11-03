@@ -58,7 +58,6 @@ local S = ac.storage({
   markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
   markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
-  diag = false,       -- show diagnostics (sky, grip, water) in the Look tab
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
   aggressive = false, -- aggressive learning
@@ -2501,6 +2500,18 @@ local function tuning()
   hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
 end
 
+-- What the app is reading (sky, grip, water): for tuning night and wet weather
+local function diagnostics()
+  hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
+    PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
+    PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
+  local okG, simG = pcall(ac.getSim)
+  local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
+  hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
+    num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
+  hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+end
+
 local function tabLook()
   section('Colours', true, colors)
 
@@ -2527,19 +2538,6 @@ local function tabLook()
       S.markX, S.markY, S.markF, S.markW = 0, 0, 0, 4.0
     end
   end)
-
-  if S.diag then
-    section('Diagnostics', false, function()
-      hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
-        PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
-        PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
-      local okG, simG = pcall(ac.getSim)
-      local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
-      hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
-        num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
-      hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
-    end)
-  end
 end
 
 -- Signature: author and where to reach them. The version is read from manifest.ini, so it never goes stale.
@@ -2562,12 +2560,10 @@ local function tabAbout()
   ui.sameLine()
   if ui.button('Copy##discord') then pcall(ac.setClipboardText, c.discord) end
   hint('Bugs, ideas or how it drives for you: find me there.')
-  offY(6)
-  toggle('diag', 'Show diagnostics (in the Look tab)')
 end
 
 local TABS = {
-  { 'Drive', function() tabDrive() section('Car tuning', false, tuning) end },
+  { 'Drive', function() tabDrive() section('Car tuning', false, tuning) section('Diagnostics', false, diagnostics) end },
   { 'Look', tabLook },
   { 'Laps', tabLaps },
   { 'About', tabAbout },
