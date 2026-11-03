@@ -1,4 +1,4 @@
--- CarLine v0.1
+-- CarLine, made by Brollix (Discord: Brollix)
 -- Dynamic racing line for Assetto Corsa computed from the data of the car you drive
 -- (requires Custom Shaders Patch). Copyright (c) 2026 Brollix, see LICENSE.txt.
 --
@@ -2151,10 +2151,33 @@ local function tabSettings()
   if style == 4 then slider('gap', 'Spacing', 2, 12, '%.0f m') end
 end
 
+-- Signature: author and where to reach them. The version is read from manifest.ini, so it never goes stale.
+PAL.credits = { app = 'CarLine', author = 'Brollix', discord = 'Brollix' }
+local function appVersion()
+  if PAL.version then return PAL.version end
+  local ok, text = pcall(function() return io.load(__dirname .. '/manifest.ini') end)
+  PAL.version = (ok and type(text) == 'string' and text:match('VERSION%s*=%s*([%w%.%-]+)')) or 'dev'
+  return PAL.version
+end
+
+local function tabAbout()
+  local c = PAL.credits
+  header('About')
+  ui.text(c.app .. ' v' .. appVersion())
+  hint('Made by ' .. c.author)
+  offY(6)
+  header('Feedback')
+  ui.text('Discord: ' .. c.discord)
+  ui.sameLine()
+  if ui.button('Copy##discord') then pcall(ac.setClipboardText, c.discord) end
+  hint('Bugs, ideas or how it drives for you: find me there.')
+end
+
 local TABS = {
   { 'Drive', tabDrive },
   { 'Learning', tabLearning },
   { 'Settings', tabSettings },
+  { 'About', tabAbout },
 }
 
 -- Compact window: just the brake call and the bar
