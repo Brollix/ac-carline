@@ -1786,17 +1786,21 @@ local function updateNight()
   end
 end
 
--- One brake marker at track position p (a fractional point index): a circle lying on the road, placed against
--- the line with the side / up / forward settings. alpha is its opacity: it fades as less braking is needed.
+-- One brake marker at track position p (a fractional point index): a disc standing upright across the line
+-- and facing the car (its normal points back along the line), sitting on the road with its bottom at the
+-- "up" setting; the side / forward settings place it against the line. alpha is its opacity: it fades as less
+-- braking is needed.
 local function drawMark(p, alpha)
   local j0 = math.floor(p)
   local j = idx(j0)
-  placeAt(Q1, j, S.markX, (p - j0) * D[j] + S.markF, S.markY + 0.02)
-  local up, c, m = PAL.up, PAL.markC, PAL.mark
-  if not up then up = vec3(0, 1, 0) PAL.up = up end
+  local r = S.markW / 2
+  placeAt(Q1, j, S.markX, (p - j0) * D[j] + S.markF, S.markY + r)
+  local dir, c, m = PAL.dir, PAL.markC, PAL.mark
+  if not dir then dir = vec3(0, 0, 1) PAL.dir = dir end
   if not c then c = rgbm(m.r, m.g, m.b, 1) PAL.markC = c end
+  dir.x, dir.y, dir.z = -FX[j], -FY[j], -FZ[j]
   c.r, c.g, c.b, c.mult = m.r, m.g, m.b, alpha
-  render.circle(Q1, up, S.markW / 2, c, nil, true)
+  render.circle(Q1, dir, r, c, nil, true)
 end
 
 local function drawLine3D()
