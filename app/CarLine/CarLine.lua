@@ -58,6 +58,7 @@ local S = ac.storage({
   markW = 4.0, markH = 0.6,          -- its width across the track and the height of its wall (m)
   markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
   markShrink = true,                 -- it shrinks as the braking still needed gets smaller
+  markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   diag = false,       -- show diagnostics (sky, grip, water) in the Look tab
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
@@ -1576,6 +1577,7 @@ local function update(dt)
   local car = ac.getCar(0)
   if not car then return end
   local sp = car.splinePosition or 0
+  PAL.spf = sp * N + 1                       -- same, as a fractional point index
   ci = idx(math.floor(sp * N) + 1)
   v = (car.speedKmh or 0) / 3.6
 
@@ -1786,6 +1788,28 @@ local function updateNight()
   end
 end
 
+-- One brake marker at track position p (a fractional point index) and relative size sc: a flat bar plus a
+-- wall standing on its near edge, placed against the line with the side / up / forward settings
+local function drawMark(p, sc)
+  local j0 = math.floor(p)
+  local j = idx(j0)
+  local f0 = (p - j0) * D[j] + S.markF
+  local hw, y0, sx = S.markW * sc / 2, S.markY, S.markX
+  placeAt(Q1, j, sx - hw, f0, y0)
+  placeAt(Q2, j, sx + hw, f0, y0)
+  placeAt(Q3, j, sx + hw, f0 + 0.8 * sc, y0)
+  placeAt(Q4, j, sx - hw, f0 + 0.8 * sc, y0)
+  render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
+  if S.markH > 0.02 then
+    local h = S.markH * sc
+    placeAt(Q1, j, sx - hw, f0, y0)
+    placeAt(Q2, j, sx + hw, f0, y0)
+    placeAt(Q3, j, sx + hw, f0, y0 + h)
+    placeAt(Q4, j, sx - hw, f0, y0 + h)
+    render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
+  end
+end
+
 local function drawLine3D()
   updateNight()
   render.setBlendMode(render.BlendMode.AlphaBlend)
@@ -1948,26 +1972,12 @@ local function drawLine3D()
     end
     for _, m in ipairs(new) do m.used = nil end
     PAL.mk = new
-    for _, m in ipairs(new) do
-      local j0 = math.floor(m.p)
-      local j = idx(j0)
-      local f0 = (m.p - j0) * D[j] + S.markF
-      local hw, y0 = S.markW * m.s / 2, S.markY
-      local sx = S.markX
-      placeAt(Q1, j, sx - hw, f0, y0)
-      placeAt(Q2, j, sx + hw, f0, y0)
-      placeAt(Q3, j, sx + hw, f0 + 0.8 * m.s, y0)
-      placeAt(Q4, j, sx - hw, f0 + 0.8 * m.s, y0)
-      render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
-      if S.markH > 0.02 then
-        local h = S.markH * m.s
-        placeAt(Q1, j, sx - hw, f0, y0)
-        placeAt(Q2, j, sx + hw, f0, y0)
-        placeAt(Q3, j, sx + hw, f0, y0 + h)
-        placeAt(Q4, j, sx - hw, f0, y0 + h)
-        render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
-      end
-    end
+    for _, m in ipairs(new) do drawMark(m.p, m.s) end
+  end
+  -- Preview, to set the marker up without waiting for a braking zone: one at full size on the line a fixed
+  -- distance ahead of the car, following it (the car's exact spline position, so it doesn't step)
+  if S.markPreview and PAL.mark and PAL.spf then
+    drawMark(PAL.spf + S.markPrev / STEP, 1)
   end
 end
 
@@ -2526,6 +2536,8 @@ local function tabLook()
     slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
     slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
     toggle('markShrink', 'Shrink as braking eases')
+    toggle('markPreview', 'Preview: show it on the line ahead of the car')
+    if S.markPreview then slider('markPrev', 'Preview distance', 5.0, 60.0, '%.0f m') end
     if ui.button('Reset marker##mark') then
       S.markX, S.markY, S.markF, S.markW, S.markH = 0, 0, 0, 4.0, 0.6
     end
