@@ -56,6 +56,7 @@ local S = ac.storage({
   markCol = rgb(0.75, 0.30, 1.00),   -- its colour (violet)
   markW = 4.0,                       -- its diameter (m)
   markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
+  markGear = true,                   -- the gear to drop to is written in the circle
   markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
@@ -484,6 +485,14 @@ function rebuildModel(car, force)
       i.gripUsed or 0, tostring(i.wetTyre), (i.vHydro or 0) * 3.6,
       m.vWetCap and string.format('%.0f km/h', m.vWetCap * 3.6) or 'none', key))
     Log.write('info', 'compounds ' .. carId .. ': ' .. tostring(i.compounds))
+    if m.gearFor then
+      local t = {}
+      for _, kmh in ipairs({ 50, 80, 110, 150, 200, 250 }) do
+        local g, rpm = m.gearFor(kmh / 3.6)
+        t[#t + 1] = string.format('%d km/h: %s (%.0f rpm)', kmh, g and tostring(g) or '-', rpm or 0)
+      end
+      Log.write('info', 'gear for a corner at ' .. table.concat(t, ', '))
+    end
   else
     model, modelErr = nil, tostring(ok and e or m)
     Log.write('error', 'car model ' .. carId .. ': ' .. modelErr)
@@ -1783,11 +1792,29 @@ local function updateNight()
   end
 end
 
+-- Speed at the slowest point of the corner that starts at point j: runs forward along the line until the
+-- profile climbs back up
+function PAL.apexSpeed(j)
+  local mn = VP[j]
+  for k = 1, 300 do
+    local x = VP[idx(j + k)]
+    if x < mn then mn = x elseif x > mn * 1.25 then break end
+  end
+  return mn
+end
+
+-- The gear to be in for a corner whose slowest point is at speed v (nil if the car's data has no gears)
+function PAL.gearFor(v)
+  if not (usingCar() and model.gearFor) then return nil end
+  local ok, g = pcall(model.gearFor, v)
+  return ok and g or nil
+end
+
 -- One brake marker at track position p (a fractional point index): a disc standing upright, perpendicular to
 -- the line (its normal is the line's level direction, not toward the car), sitting on the road with its bottom at the
 -- "up" setting; the side / forward settings place it against the line. alpha is its opacity: it fades as less
--- braking is needed.
-local function drawMark(p, alpha)
+-- braking is needed. gear, if given, is written in its centre: the gear to drop to for the corner.
+local function drawMark(p, alpha, gear)
   local j0 = math.floor(p)
   local j = idx(j0)
   local r = S.markW / 2
@@ -1799,6 +1826,12 @@ local function drawMark(p, alpha)
   dir.x, dir.y, dir.z = FX[j] / hl, 0, FZ[j] / hl   -- level: a hill doesn't tilt it
   c.r, c.g, c.b, c.mult = m.r, m.g, m.b, alpha
   render.circle(Q1, dir, r, c, nil, true)
+  if gear and S.markGear then
+    local t = PAL.txtC
+    if not t then t = rgbm(1, 1, 1, 1) PAL.txtC = t end
+    t.mult = math.min(1, alpha + 0.3)
+    render.debugText(Q1, tostring(gear), t, math.max(1, r * 1.6))
+  end
 end
 
 local function drawLine3D()
@@ -1834,6 +1867,8 @@ local function drawLine3D()
   if not BP then BP = {} PAL.bp = BP end
   local BPD = PAL.bpd          -- distance each one needs to brake from your speed (sets its size)
   if not BPD then BPD = {} PAL.bpd = BPD end
+  local BPV = PAL.bpv          -- speed at the corner each one leads to (for the gear)
+  if not BPV then BPV = {} PAL.bpv = BPV end
   local nbp = 0
   for o = toO, fromO, -1 do
     local j = idx(ci + o)
@@ -1857,7 +1892,7 @@ local function drawLine3D()
         local wet = 1 + 0.5 * ((modelInputs and modelInputs.water) or 0)
         warnDist = math.max(5, (brakeD * S.warnShare / 100 + v * 0.8) * wet)
         prevRed = false
-        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) BPD[nbp] = brakeD end
+        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) BPD[nbp] = brakeD BPV[nbp] = PAL.apexSpeed(BP[nbp]) end
       end
       distToRed = distToRed + D[j]
       if distToRed < warnDist then
@@ -1956,19 +1991,20 @@ local function drawLine3D()
         local d = ((t - hit.p + N / 2) % N) - N / 2
         hit.p = (hit.p + d * ke - 1) % N + 1
         hit.s = hit.s + (want - hit.s) * ke
+        hit.g = PAL.gearFor(BPV[b])
         new[#new + 1] = hit
       else
-        new[#new + 1] = { p = t, s = want, used = true }
+        new[#new + 1] = { p = t, s = want, g = PAL.gearFor(BPV[b]), used = true }
       end
     end
     for _, m in ipairs(new) do m.used = nil end
     PAL.mk = new
-    for _, m in ipairs(new) do drawMark(m.p, m.s) end
+    for _, m in ipairs(new) do drawMark(m.p, m.s, m.g) end
   end
   -- Preview, to set the marker up without waiting for a braking zone: one at full size on the line a fixed
   -- distance ahead of the car, following it (the car's exact spline position, so it doesn't step)
   if S.markPreview and PAL.mark and PAL.spf then
-    drawMark(PAL.spf + S.markPrev / STEP, 1)
+    drawMark(PAL.spf + S.markPrev / STEP, 1, PAL.gearFor(math.max(v, 15)))
   end
 end
 
@@ -2529,6 +2565,7 @@ local function tabLook()
     slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
     slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
     toggle('markShrink', 'Fade as braking eases')
+    toggle('markGear', 'Show the gear to drop to')
     toggle('markPreview', 'Preview: show it on the line ahead of the car')
     if S.markPreview then slider('markPrev', 'Preview distance', 5.0, 60.0, '%.0f m') end
     if ui.button('Reset marker##mark') then

@@ -4,6 +4,14 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## Unreleased
+
+| Area | Change |
+|---|---|
+| **Gear to drop to** | The brake marker shows, as a number in its centre, the gear to be in for the corner it leads to: the one that pulls hardest at the corner's slowest speed without hitting the limiter, from the car's gears, torque curve and tyre radius. A switch in Look turns it off. `carline.log` lists the gear the model picks at 50 to 250 km/h |
+
+---
+
 ## 0.6.0: faster learning, sector times and a circle for the brake point
 
 | Area | Change |

@@ -363,6 +363,22 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
     local f = x - i
     return t[i] + (t[i + 1] - t[i]) * f
   end
+  -- Best gear for pulling out of a corner at speed v: the one with the most wheel force that stays under the
+  -- limiter (a little below it, so there is room to rev). Returns the gear (1 = first) and its revs, or nil.
+  m.gearFor = function(v)
+    if not power or #gears == 0 then return nil end
+    local wheelRpm = v / driveR * 60 / (2 * math.pi)
+    local bestG, bestF, bestRpm
+    for g, r in ipairs(gears) do
+      local rpm = wheelRpm * r * final
+      if rpm <= limiter * 0.95 then
+        local f = lutGet(power, rpm, 0) * r
+        if f > (bestF or 0) then bestG, bestF, bestRpm = g, f, rpm end
+      end
+    end
+    if not bestG then return #gears, wheelRpm * gears[#gears] * final end    -- faster than the top gear's limiter
+    return bestG, bestRpm
+  end
   m.lat = function(v) return lookup(LAT, v) end
   m.brake = function(v) return lookup(BRK, v) end
   m.accel = function(v) return math.max(0.2, lookup(ACC, v)) end
