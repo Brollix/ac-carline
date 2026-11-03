@@ -137,7 +137,7 @@ local ANG = {}
 local Q1, Q2, Q3, Q4 = vec3(), vec3(), vec3(), vec3()
 local PAL = {}
 local KC = {}             -- colour index of each drawn block, this frame
-local PAL_STEPS = 32
+local PAL_STEPS = 128      -- colour steps from clear to brake (fine enough that no banding or stair-steps show)
 local frameDt = 0.016
 
 local ready, err, built = false, nil, false
@@ -1624,7 +1624,7 @@ local function drawLine3D()
   render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
   local fromO = -math.floor(S.behind / STEP)
   local toO = math.floor(S.ahead / STEP)
-  local ease = math.min(1, frameDt * S.fallSpeed)
+  local ease = 1 - math.exp(-frameDt * S.fallSpeed)   -- same smoothing at any frame rate
   local style = math.floor(S.style + 0.5)
   local shape = SHAPES[style]
   local useTilt = S.domino and shape ~= nil
@@ -1698,6 +1698,25 @@ local function drawLine3D()
   end
   PAL.kAhead, PAL.capAhead = kmax, capAhead
 
+  -- Standing height each point is heading to, from its colour, then smoothed along the line (two passes of
+  -- 1-2-1) so neighbouring blocks never differ by much: the red edge rises like a wave, not in steps.
+  local TG = PAL.tg
+  if not TG then TG = {} PAL.tg = TG end
+  local nPts = toO - fromO + 1
+  for i = 1, nPts do
+    local tg = (KC[i] / PAL_STEPS - 0.68) / 0.30
+    if tg < 0 or KCP[i] then tg = 0 elseif tg > 1 then tg = 1 end
+    TG[i] = tg
+  end
+  for _ = 1, 2 do
+    local p = TG[1]
+    for i = 2, nPts - 1 do
+      local c = TG[i]
+      TG[i] = (p + 2 * c + TG[i + 1]) * 0.25
+      p = c
+    end
+  end
+
   for o = fromO, toO do
     local j = idx(ci + o)
     local k = KC[o - fromO + 1]
@@ -1709,9 +1728,7 @@ local function drawLine3D()
     else
       local ca, sa = 1, 0
       if useTilt then
-        local t = k / PAL_STEPS
-        local target = (t - 0.68) / 0.30     -- only from the brake point on
-        if target < 0 or KCP[o - fromO + 1] then target = 0 elseif target > 1 then target = 1 end
+        local target = TG[o - fromO + 1]     -- only from the brake point on
         local a = ANG[j] + (target - ANG[j]) * ease
         ANG[j] = a
         if a > 0.02 then
