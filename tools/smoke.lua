@@ -57,7 +57,7 @@ local car = {
   absMode = 0, acceleration = vec3(0, 0, 0), wheelsOutside = 0, bestLapTimeMs = 0,
   position = vec3(0, 0, 0), look = vec3(1, 0, 0), velocity = vec3(1, 0, 0), isInPitlane = false,
 }
-local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97 }
+local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, lapSplits = { [0] = 0, 0.33, 0.66 } }
 local storage = nil
 
 _G.ac = {

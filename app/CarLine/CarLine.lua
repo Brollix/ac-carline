@@ -896,13 +896,35 @@ function LRN.provisional(c, p)
   return true
 end
 
+-- Track sectors (ac.getSim().lapSplits: normalized positions of the splits) as the checkpoints, as track point
+-- indexes. Empty when the game gives none: then the apex of each next corner is the checkpoint.
+function LRN.splits()
+  local now = os.clock()
+  if PAL.spl and PAL.splN == N and (#PAL.spl > 0 or now - (PAL.splAt or 0) < 10) then return PAL.spl end
+  local out = {}
+  local okS, sim = pcall(ac.getSim)
+  local t = okS and sim and sim.lapSplits
+  if t then
+    local okN, n = pcall(function() return #t end)
+    for i = 0, (okN and n or 0) do
+      local okV, x = pcall(function() return t[i] end)
+      if okV and type(x) == 'number' and x > 0.01 and x < 0.99 then out[#out + 1] = idx(math.floor(x * N) + 1) end
+    end
+  end
+  PAL.spl, PAL.splN, PAL.splAt = out, N, now
+  return out
+end
+
+-- Weight gained per sector crossed: two sectors passed cleanly confirm it, however many sectors there are
+function LRN.sectorStep(nSplits) return math.min(0.5, 2 * (1 - LRN.W_APEX) / (nSplits + 1)) end
+
 -- A checkpoint was passed cleanly: every pending update (except the corner being driven) gains weight.
-function LRN.advance(except)
+function LRN.advance(except, step)
   local any = false
   for _, c in ipairs(CORN) do
     local pd = c.pend
     if pd and c ~= except then
-      pd.w = math.min(1, pd.w + LRN.W_STEP)
+      pd.w = math.min(1, pd.w + (step or LRN.W_STEP))
       LRN.settle(c)
       any = true
     end
@@ -995,6 +1017,20 @@ local function trackLearning(car)
   if prevCi then
     local d = fwdSteps(prevCi, ci)
     if d > 40 and d < N - 5 then pass = nil end
+    -- a sector split crossed: pending updates gain weight
+    local spl = LRN.splits()
+    if #spl > 0 and d > 0 and d < 20 then
+      for _, s in ipairs(spl) do
+        local ds = fwdSteps(prevCi, s)
+        if ds >= 1 and ds <= d then
+          if LRN.advance(pass and pass.c, LRN.sectorStep(#spl)) then
+            applyGM()
+            computeProfile()
+          end
+          break
+        end
+      end
+    end
   end
   prevCi = ci
 
@@ -1021,7 +1057,7 @@ local function trackLearning(car)
       pass.apex = true
       if pass.valid and not (pass.off or pass.spin) and pass.minV < 1e8 then
         local changed = LRN.provisional(pass.c, pass)
-        local adv = LRN.advance(pass.c)
+        local adv = #LRN.splits() == 0 and LRN.advance(pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
           applyGM()
           computeProfile()
