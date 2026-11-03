@@ -2,4 +2,4 @@ tools/bin/
 app/CarLine/learn_*.txt
 app/CarLine/calib_*.txt
 dist/
-DISTRIBUCION.md
+DISTRIBUCION.json
