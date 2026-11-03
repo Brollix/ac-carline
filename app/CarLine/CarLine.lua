@@ -2204,7 +2204,11 @@ local function tabLook()
   local lo, hi = 0.10, 2.00
   if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
   slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
-  if style == 4 then slider('gap', 'Spacing', 2, 12, '%.0f m') end
+  if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
+  if style == 4 then
+    slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
+    slider('gap', 'Spacing', 2, 12, '%.0f m')
+  end
 
   header('Brake marker')
   slider('markW', 'Width', 1.0, 10.0, '%.1f m')

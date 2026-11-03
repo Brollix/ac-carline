@@ -4,6 +4,19 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## 0.5.0: brake marker, About tab and a reorganized window
+
+| Area | Change |
+|---|---|
+| **Brake marker** | A marker across the line at the exact brake point: a flat bar with a low wall on its near edge. Colour, width and height are settings. Not drawn on wet straights limited by top speed (**SLOW DOWN**), because that is not a braking zone |
+| **Game's ideal line** | CarLine turns it off by itself when it is on (it overlapped the line). It tries the Ctrl+I command and logs the result in `carline.log`; a switch in Drive disables this |
+| **Window** | Tabs are now Drive, Look, Car, Learning and About. Colours (four now), brightness, sizes and the marker live in Look. Diagnostics are hidden unless enabled in About |
+| **Shape thickness** | Thickness slider back for Chevrons and Arrows |
+| **Lap time** | Learning shows the ideal lap time (of the line being drawn, at the limit of the car), your best lap and the gap |
+| **About** | Version (read from `manifest.ini`), author and Discord for feedback |
+
+---
+
 ## 0.4.0: night, wet weather and a minimal settings window
 
 | Area | Change |

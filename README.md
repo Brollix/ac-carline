@@ -49,7 +49,7 @@ Press **Ctrl+Shift+D** to turn the line on and off.
    (Or extract it into your Assetto Corsa folder so the files end up in `assettocorsa\apps\lua\CarLine`.)
 3. On track, open the apps bar (right edge of the screen) and enable **CarLine**.
    **CarLine HUD** is a small window with just the brake call.
-4. Turn off the game's own ideal line with **Ctrl+I**.
+4. CarLine turns off the game's own ideal line by itself. If it stays on, press **Ctrl+I**.
 
 The track needs `ai/fast_lane.ai` (almost all tracks have it): CarLine reads the track's geometry and edges from it.
 

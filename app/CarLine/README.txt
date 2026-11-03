@@ -1,4 +1,4 @@
-CARLINE v0.4.0 - Racing line computed from your car's data
+CARLINE v0.5.0 - Racing line computed from your car's data
 =========================================================
 
 A dynamic racing line for Assetto Corsa. Instead of guessing how much grip
@@ -31,7 +31,7 @@ REQUIREMENTS
 
 INSTALL
 1. Copy this folder to assettocorsa\apps\lua\CarLine.
-2. Turn off the game's ideal line (Ctrl+I).
+2. The game's ideal line is turned off by the app (if not, Ctrl+I).
 3. On track: apps bar (right edge) -> "CarLine" and optionally "CarLine HUD".
 
 READING THE LINE
@@ -40,17 +40,18 @@ READING THE LINE
   close to the top speed the straight allows.
 - Red (BRAKE): at your current speed you can't make that part of the track.
   Brake as late as possible once it reaches your car.
+- A marker across the line (violet by default) shows the exact brake point.
 - Ctrl+Shift+D turns the line on/off.
 
-SETTINGS TAB
-- Car data: what the app read from the car (tyres, mass, downforce, g at
-  100/200/250 km/h, top speed), grip/braking multipliers, and what it
-  learned from your driving (with a reset button).
-- Margins: corner speed and braking, separately. 1.00 = on the limit.
-  Warns you too late -> lower a margin. Too early -> raise it.
-- Visual: distance ahead/behind, warning length, height, brightness, colours.
-- Shape: Chevrons, Arrows, Blocks or Line (pick in the Drive tab), each
-  with its own size in metres and standing height.
+TABS
+- Drive: line on/off, style (Chevrons, Arrows, Blocks, Line), brake point
+  marker, game's ideal line off, fastest line for this car, learning.
+- Look: colours, day/night brightness, distance ahead, warning length,
+  size and thickness of the shape, size of the brake marker.
+- Car: grip/braking multipliers, wet grip loss, margins (1.00 = on the
+  limit; warns too late -> lower it, too early -> raise it).
+- Learning: ideal lap time against your best, track map, corners, reset.
+- About: version, author and Discord for feedback.
 
 LICENSE
 Copyright (c) 2026 Brollix. Free for personal use; no selling or
