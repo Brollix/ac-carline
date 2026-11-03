@@ -1785,8 +1785,8 @@ local function updateNight()
   end
 end
 
--- One brake marker at track position p (a fractional point index): a disc standing upright across the line
--- and facing the car (its normal points back along the line), sitting on the road with its bottom at the
+-- One brake marker at track position p (a fractional point index): a disc standing upright, perpendicular to
+-- the line (its normal is the line's level direction, not toward the car), sitting on the road with its bottom at the
 -- "up" setting; the side / forward settings place it against the line. alpha is its opacity: it fades as less
 -- braking is needed.
 local function drawMark(p, alpha)
@@ -1797,7 +1797,8 @@ local function drawMark(p, alpha)
   local dir, c, m = PAL.dir, PAL.markC, PAL.mark
   if not dir then dir = vec3(0, 0, 1) PAL.dir = dir end
   if not c then c = rgbm(m.r, m.g, m.b, 1) PAL.markC = c end
-  dir.x, dir.y, dir.z = -FX[j], -FY[j], -FZ[j]
+  local hl = math.max(1e-4, math.sqrt(FX[j] * FX[j] + FZ[j] * FZ[j]))
+  dir.x, dir.y, dir.z = FX[j] / hl, 0, FZ[j] / hl   -- level: a hill doesn't tilt it
   c.r, c.g, c.b, c.mult = m.r, m.g, m.b, alpha
   render.circle(Q1, dir, r, c, nil, true)
 end
