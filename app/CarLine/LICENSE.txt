@@ -1,0 +1,25 @@
+CarLine License
+
+Copyright (c) 2026 Brollix. All rights reserved.
+
+CarLine is source-available, not open source. You may:
+
+  - Install and use CarLine for your own personal, non-commercial use.
+  - Read the source code and learn from it.
+  - Share the unmodified release zip with other people for personal use,
+    as long as this license stays with it and no fee is charged.
+
+You may not, without written permission from the copyright holder:
+
+  - Sell, sublicense or charge for CarLine, or include it in anything sold
+    or monetized (paid mods, paid servers, subscriptions, donation walls).
+  - Publish modified copies or derivative works, or reuse substantial parts
+    of the source code in other projects.
+  - Remove or alter this license or the copyright notices.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

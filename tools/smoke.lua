@@ -1,0 +1,189 @@
+-- Smoke test of app\CarLine\CarLine.lua outside the game: mocks the parts of CSP it uses, builds a fake
+-- track (a stadium with a hairpin and a fast corner), drives laps and draws the windows.
+-- Catches runtime errors (nil values, wrong calls) and prints what the line computed.
+-- Needs harness.lua loaded first (global parseIni, parseLut).
+
+local carId = __smokeCar
+
+-- vectors
+local V3 = {}
+V3.__index = V3
+local function vec3(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, V3) end
+V3.__add = function(a, b) return vec3(a.x + b.x, a.y + b.y, a.z + b.z) end
+V3.__sub = function(a, b) return vec3(a.x - b.x, a.y - b.y, a.z - b.z) end
+V3.__mul = function(a, k) return vec3(a.x * k, a.y * k, a.z * k) end
+function V3:length() return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z) end
+_G.vec3 = vec3
+_G.vec2 = function(x, y) return { x = x or 0, y = y or 0 } end
+_G.rgbm = function(r, g, b, m) return { r = r, g = g, b = b, mult = m } end
+_G.rgb = function(r, g, b) return { r = r, g = g, b = b } end
+
+-- anything not mocked explicitly: a table that accepts any call or field access
+local stub = setmetatable({}, { __index = function(t) return t end, __call = function() return nil end })
+
+-- track: straight 600 m, hairpin r=40, straight 600 m, fast corner r=180 (stadium-ish, closed loop)
+local SEG = {}
+local function addStraight(len) SEG[#SEG + 1] = { len = len, r = nil } end
+local function addArc(r, ang) SEG[#SEG + 1] = { len = r * ang, r = r, ang = ang } end
+addStraight(600); addArc(40, math.pi * 0.5); addStraight(200); addArc(180, math.pi * 0.5)
+addStraight(600); addArc(40, math.pi * 0.5); addStraight(200); addArc(180, math.pi * 0.5)
+local TRACK_LEN = 0
+for _, s in ipairs(SEG) do TRACK_LEN = TRACK_LEN + s.len end
+
+local function pointAt(t)
+  local d = (t % 1) * TRACK_LEN
+  local x, z, h = 0, 0, 0
+  for _, s in ipairs(SEG) do
+    local l = math.min(d, s.len)
+    if s.r then
+      local a = l / s.r
+      x = x + s.r * (math.sin(h + a) - math.sin(h))
+      z = z + s.r * (math.cos(h) - math.cos(h + a))
+      h = h + a
+    else
+      x, z = x + l * math.cos(h), z + l * math.sin(h)
+    end
+    d = d - l
+    if d <= 0 then break end
+  end
+  return vec3(x, 0, z)
+end
+
+local function readFile(name) return __readCarData(carId, name) end
+
+local car = {
+  speedKmh = 0, splinePosition = 0, gas = 1, brake = 0, compoundIndex = 0, fuel = 30, brakeBias = 0,
+  absMode = 0, acceleration = vec3(0, 0, 0), wheelsOutside = 0, bestLapTimeMs = 0,
+  position = vec3(0, 0, 0), look = vec3(1, 0, 0), velocity = vec3(1, 0, 0), isInPitlane = false,
+}
+local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97 }
+local storage = nil
+
+_G.ac = {
+  storage = function(defaults) storage = defaults return defaults end,
+  getSim = function() return sim end,
+  getCar = function() return car end,
+  getCarID = function() return carId end,
+  getTrackID = function() return 'smoke_track' end,
+  getTrackLayout = function() return '' end,
+  trackProgressToWorldCoordinate = pointAt,
+  getTrackAISplineSides = function() return { x = 6, y = 6 } end,
+  isKeyDown = function() return false end,
+  getSetupSpinnerValue = function(id, fallback) return fallback end,
+  getFolder = function() return '.' end,
+  FolderID = stub,
+  INIConfig = { carData = function(_, name) return parseIni(readFile(name), readFile) end },
+  DataLUT11 = { carData = function(_, name) return parseLut(readFile(name)) end },
+}
+_G.physics = { raycastTrack = function() return -1 end }
+_G.render = setmetatable({ quad = function() end }, { __index = function() return stub end })
+local uiCalls, texts = 0, {}
+_G.ui = setmetatable({
+  tabBar = function(_, f) f() end,
+  tabItem = function(_, f) f() end,
+  getCursor = function() return vec2(0, 0) end,
+  availableSpaceX = function() return 400 end,
+  slider = function(_, v) return v, false end,
+  checkbox = function() return false end,
+  button = function() return false end,
+  text = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
+  textColored = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
+}, { __index = function() return stub end })
+_G.io = { save = function(path, text) if tostring(path):find('line_') then _G.__savedLine = text end
+  if tostring(path):find('carline.log') then _G.__carlineLog = text end
+  return true end, load = function() return nil end, open = function() return nil end }
+_G.script = {}
+_G.__dirname = '.'
+_G.__carlineBudget = 1e9    -- optimizer runs to the end in one frame
+local modules = {}
+_G.require = function(name)
+  modules[name] = modules[name] or dofile(__appDir .. '/' .. name .. '.lua')
+  return modules[name]
+end
+-- the slow fastest-line pass is measured by 'bench'; here it is skipped unless CARLINE_FULL=1
+if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').STEPS = {} end
+
+dofile(__appDir .. '/CarLine.lua')
+
+-- drive: speed follows 97% of whatever the line allows, so it brakes and accelerates like a driver would
+local dt = 0.1
+local function frame()
+  script.update(dt)
+  draw3D()
+end
+
+frame()   -- builds the track and the model
+if not windowMain then error('windowMain missing') end
+windowMain(dt)
+
+local vMin, vMax, brakeCalls, laps, last = 1e9, 0, 0, 0, 0
+local v = 30
+for f = 1, 1500 do
+  -- speed the line would allow just ahead
+  car.splinePosition = (car.splinePosition + v * dt / TRACK_LEN) % 1
+  if car.splinePosition < last then laps = laps + 1 end
+  last = car.splinePosition
+  car.position = pointAt(car.splinePosition)
+  car.speedKmh = v * 3.6
+  frame()
+  if f % 300 == 0 then windowMain(dt); windowHud(dt) end
+  if f == 750 then car.compoundIndex = 1 end   -- tyre change mid-run
+  vMin, vMax = math.min(vMin, v), math.max(vMax, v)
+  -- crude driver: accelerate 0.6 g, brake 1.2 g when the HUD says brake
+  v = v + 0.6 * 9.81 * dt
+  -- stay under the real corner limit of the fake track
+  local s = car.splinePosition * TRACK_LEN
+  local d, rr = s, nil
+  for _, seg in ipairs(SEG) do
+    if d < seg.len then rr = seg.r break end
+    d = d - seg.len
+  end
+  if rr then
+    local vmax = math.sqrt(rr * 1.4 * 9.81)
+    if v > vmax then v = vmax end
+    car.acceleration = vec3(v * v / rr / 9.81, 0, 0)
+  else
+    car.acceleration = vec3(0, 0, 0)
+  end
+  if v > 80 then v = 80 end
+end
+
+-- every style, standing up and flat, and its settings panel
+for style = 1, 4 do
+  storage.style = style
+  draw3D()
+  windowMain(dt)
+end
+storage.style = 4
+
+print(string.format('OK  %s: %d laps, speed %.0f-%.0f km/h, ui lines drawn %d', carId, laps, vMin * 3.6, vMax * 3.6, uiCalls))
+
+texts = {}
+windowMain(dt)
+for _, s in ipairs(texts) do
+  if s:find('Tyres') or s:find('Friction') or s:find('Downforce') or s:find(' g ') or s:find('Top speed')
+    or s:find('Learned') or s:find('AI expected') or s:find('Error') or s:find('not available') or s:find('^C%d') or s:find('Smooth line') or s:find('Tuned') or s:find('Tuning') or s:find('Not available') then
+    print('    ' .. s)
+  end
+end
+
+-- optimal line shape on the first hairpin: should go outside -> inside (apex) -> outside
+if __savedLine then
+  local n = {}
+  for num in __savedLine:match('\n(.*)$'):gmatch('[^,]+') do n[#n + 1] = tonumber(num) end
+  local N = #n
+  local function at(m) return n[math.floor(m / TRACK_LEN * N) + 1] end
+  local parts = {}
+  for m = 0, 1000, 40 do parts[#parts + 1] = string.format('%d:%.1f', m, -at(m)) end
+  print('    offsets toward +z (inside of every corner), every 40 m: ' .. table.concat(parts, ' '))
+end
+
+-- the app logs its errors instead of crashing: show them, so a "passing" run can't hide one
+if __carlineLog then
+  for l in __carlineLog:gmatch('[^\n]+') do
+    if l:find('%[error%]') or l:find('^    ') then print('LOG ' .. l) end
+  end
+  for l in __carlineLog:gmatch('[^\n]+') do
+    if l:find('%[info%]') then print('    log: ' .. l:sub(1, 160)) end
+  end
+end

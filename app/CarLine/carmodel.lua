@@ -1,0 +1,375 @@
+-- Car model for CarLine: how hard the car can corner, brake and accelerate at every speed,
+-- computed from the car's own data files (the same ones the game's physics uses).
+--
+--   tyres.ini        friction of the selected compound and how it drops with load
+--   car.ini          mass (plus fuel)
+--   suspensions.ini  weight distribution, wheelbase, track width, CG height
+--   aero.ini         downforce and drag of every wing at its angle (setup angle if known)
+--   brakes.ini       brake torque and bias
+--   electronics.ini  ABS
+--   drivetrain.ini, engine.ini, power.lut   traction, gears, torque, turbo
+--
+-- Works in CSP and in tools\harness.lua (tests outside the game): everything comes through `src`:
+--   src.ini(name) -> object with :get(section, key, default) and :tryGetLut(section, key), or nil
+--   src.lut(name) -> object with :get(x), or nil
+
+local M = {}
+
+local G = 9.81
+M.TABLE_STEP = 1           -- m/s between table entries
+M.TABLE_MAX = 120          -- m/s (432 km/h)
+
+-- How much of the tyres' peak friction a real lap uses (slip, camber, combined grip, imperfect balance).
+-- Calibration in the app corrects this per car from what the car actually does.
+M.LAT_EFF = 0.92
+M.BRAKE_EFF = 0.95
+M.DRIVE_EFF = 0.90         -- engine torque reaching the wheels
+M.ROLLING = 0.012          -- rolling resistance coefficient
+
+local function num(ini, section, key, default)
+  if not ini then return default end
+  local ok, v = pcall(function() return ini:get(section, key, default) end)
+  if ok and type(v) == 'number' then return v end
+  return default
+end
+
+local function list(ini, section, key)
+  if not ini then return nil end
+  local ok, v = pcall(function() return ini:get(section, key, nil) end)
+  if ok and type(v) == 'table' and #v > 0 then return v end
+  if ok and type(v) == 'string' and v ~= '' then
+    local t = {}
+    for part in v:gmatch('[^,]+') do t[#t + 1] = part end
+    return t
+  end
+  return nil
+end
+
+local function str(ini, section, key)
+  local t = list(ini, section, key)
+  if not t then return nil end
+  local s = tostring(t[1]):gsub('^%s+', ''):gsub('%s+$', '')
+  if s == '' then return nil end
+  return s
+end
+
+local function hasSection(ini, section)
+  if not ini then return false end
+  if ini.sections then return ini.sections[section] ~= nil end
+  return num(ini, section, 'CHORD', -12345) ~= -12345 or str(ini, section, 'NAME') ~= nil
+end
+
+local function lutOf(ini, section, key)
+  if not ini or not ini.tryGetLut then return nil end
+  local ok, lut = pcall(function() return ini:tryGetLut(section, key) end)
+  if ok then return lut end
+  return nil
+end
+
+local function lutGet(lut, x, default)
+  if not lut then return default end
+  local ok, v = pcall(function() return lut:get(x) end)
+  if ok and type(v) == 'number' and v == v then return v end
+  return default
+end
+
+-- Peak of a LUT over a range (used for ground-height multipliers: the car runs near the best height)
+local function lutPeak(lut, from, to, steps)
+  local best = nil
+  for i = 0, steps do
+    local v = lutGet(lut, from + (to - from) * i / steps, nil)
+    if v and (not best or v > best) then best = v end
+  end
+  return best
+end
+
+local function clamp(x, a, b) if x < a then return a elseif x > b then return b end return x end
+
+---------------------------------------------------------------------------
+-- Tyres: friction coefficient as a function of load (AC's load sensitivity)
+---------------------------------------------------------------------------
+
+local function tyreAxle(ini, section)
+  local t = {
+    radius = num(ini, section, 'RADIUS', 0.32),
+    width = num(ini, section, 'WIDTH', 0.25),
+    name = str(ini, section, 'NAME') or section,
+  }
+  local fz0 = num(ini, section, 'FZ0', 0)
+  local dyRef, dxRef = num(ini, section, 'DY_REF', 0), num(ini, section, 'DX_REF', 0)
+  if dyRef > 0 and fz0 > 0 then
+    local lsy, lsx = num(ini, section, 'LS_EXPY', 0.8), num(ini, section, 'LS_EXPX', 0.8)
+    t.muY = function(fz) return dyRef * (math.max(fz, 50) / fz0) ^ (lsy - 1) end
+    t.muX = function(fz) return (dxRef > 0 and dxRef or dyRef) * (math.max(fz, 50) / fz0) ^ (lsx - 1) end
+  else
+    -- old tyre format: linear drop per kN
+    local dy0, dy1 = num(ini, section, 'DY0', 1.2), num(ini, section, 'DY1', 0)
+    local dx0, dx1 = num(ini, section, 'DX0', dy0), num(ini, section, 'DX1', dy1)
+    t.muY = function(fz) return math.max(0.3, dy0 + dy1 * fz / 1000) end
+    t.muX = function(fz) return math.max(0.3, dx0 + dx1 * fz / 1000) end
+  end
+  return t
+end
+
+---------------------------------------------------------------------------
+-- Building
+---------------------------------------------------------------------------
+
+-- opts (all optional, live values from the game when available):
+--   compound     tyre compound index
+--   mass         current total mass, kg (otherwise TOTALMASS + fuel)
+--   fuel         litres, used when mass is not given
+--   wingAngles   { [wingIndex] = degrees } from the current setup
+--   brakeBias    front share 0..1
+--   abs          true/false (otherwise from electronics.ini)
+--   roadGrip     track grip 0..1
+--   airDensity   kg/m^3
+function M.build(src, opts)
+  opts = opts or {}
+  local tyres = src.ini('tyres.ini')
+  local car = src.ini('car.ini')
+  local susp = src.ini('suspensions.ini')
+  if not tyres or not car then return nil, 'car data not readable' end
+  local aero = src.ini('aero.ini')
+  local brakes = src.ini('brakes.ini')
+  local elec = src.ini('electronics.ini')
+  local drive = src.ini('drivetrain.ini')
+  local engine = src.ini('engine.ini')
+
+  local m = { info = {} }
+  local info = m.info
+
+  -- mass
+  local fuel = opts.fuel or num(car, 'FUEL', 'FUEL', 30)
+  local mass = opts.mass
+  if not mass or mass < 100 then mass = num(car, 'BASIC', 'TOTALMASS', 1200) + fuel * 0.75 end
+  info.mass = mass
+
+  -- tyres
+  local compound = opts.compound
+  if compound == nil then compound = math.floor(num(tyres, 'COMPOUND_DEFAULT', 'INDEX', 0)) end
+  local suffix = compound > 0 and ('_' .. compound) or ''
+  if not hasSection(tyres, 'FRONT' .. suffix) and tyres.sections then suffix = '' end
+  local tf, tr = tyreAxle(tyres, 'FRONT' .. suffix), tyreAxle(tyres, 'REAR' .. suffix)
+  info.compound = tf.name
+  -- road grip, less the water on the road: a rain/wet/inter compound keeps most of its grip, slicks lose it
+  local nm = (tf.name or ''):lower()
+  info.wetTyre = nm:find('wet') ~= nil or nm:find('rain') ~= nil or nm:find('inter') ~= nil
+  local wetCut = (opts.wetLoss or 0) * (opts.water or 0) * (info.wetTyre and 0.25 or 1)
+  local grip = clamp((opts.roadGrip or 1) * (1 - wetCut) * clamp(opts.live or 1, 0.6, 1.3), 0.3, 1.1)
+  info.gripUsed = grip
+  -- Extra losses with water on the road, both zero on a dry road so nothing changes in good conditions:
+-- cornering loses more than braking, and grip falls with speed because the tyre starts riding on the water
+-- (aquaplaning). The speed where that starts is the classic one for a rolling tyre, 9*sqrt(tyre pressure in
+-- psi) knots (about 85 km/h at 26 psi), pushed up the less water there is and with a grooved wet tyre. More
+-- downforce adds load (more friction force) but doesn't stop the water wedge, so it isn't in this.
+-- Past that speed the grip loss grows (full at 1.3x the speed), and the same speed gives a top speed for
+-- the straights on the wet road (vWetCap): above it the line has to turn red.
+local wetTyreK = info.wetTyre and 0.25 or 1
+local wetScale = (opts.wetLoss or 0) / 0.8 * (opts.water or 0) * wetTyreK
+local pPsi = num(tyres, 'FRONT' .. suffix, 'PRESSURE_IDEAL', 26)
+if pPsi < 10 then pPsi = 26 end
+local wWater = clamp(opts.water or 0, 0, 1)
+local vHydro = 9 * math.sqrt(pPsi) * 0.5144 * (info.wetTyre and 1.25 or 1) * (1 + 4 * (1 - wWater) ^ 2)
+info.vHydro = vHydro
+if wWater > 0.02 and (opts.wetLoss or 0) > 0 then m.vWetCap = 1.3 * vHydro end
+local function wetSpeed(v, k)
+  if wetScale <= 0 then return 1 end
+  local s = clamp((v / vHydro - 0.6) / 0.7, 0, 1)
+  s = s * s * (3 - 2 * s)
+  return 1 - 0.25 * wetScale * s * k
+end
+local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the common one
+  -- every compound of the car, to see how the data defines the wet ones
+  local compNames = {}
+  for n = 0, 8 do
+    local sec = n == 0 and 'FRONT' or ('FRONT_' .. n)
+    if hasSection(tyres, sec) then
+      local a = tyreAxle(tyres, sec)
+      compNames[#compNames + 1] = string.format('%d=%s mu %.2f', n, tostring(a.name), a.muY(mass * G * 0.5 / 2))
+    end
+  end
+  info.compounds = table.concat(compNames, '; ')
+
+  -- geometry
+  local cg = clamp(num(susp, 'BASIC', 'CG_LOCATION', 0.5), 0.25, 0.75)    -- front weight fraction
+  local L = clamp(num(susp, 'BASIC', 'WHEELBASE', 2.6), 1.5, 4.5)
+  local trackF = clamp(num(susp, 'FRONT', 'TRACK', 1.55), 1.0, 2.2)
+  local trackR = clamp(num(susp, 'REAR', 'TRACK', 1.55), 1.0, 2.2)
+  local hF = tf.radius - num(susp, 'FRONT', 'BASEY', 0)
+  local hR = tr.radius - num(susp, 'REAR', 'BASEY', 0)
+  local h = clamp((hF + hR) / 2, 0.15, 0.9)
+  info.cg, info.h = cg, h
+  info.halfWidth = math.max(trackF, trackR) / 2 + math.max(tf.width, tr.width) / 2   -- centre to outer tyre edge
+
+  -- aero: lift (downforce, positive) and drag areas
+  local claF, claR, cda = 0, 0, 0
+  local b = L * cg          -- CoG to rear axle
+  if aero then
+    for i = 0, 30 do
+      local sec = 'WING_' .. i
+      local chord = num(aero, sec, 'CHORD', -1)
+      if chord < 0 then
+        if i > 0 then break end
+      else
+        local area = chord * num(aero, sec, 'SPAN', 0)
+        local angle = (opts.wingAngles and opts.wingAngles[i]) or num(aero, sec, 'ANGLE', 0)
+        local cl = lutGet(lutOf(aero, sec, 'LUT_AOA_CL'), angle, 0) * num(aero, sec, 'CL_GAIN', 1)
+        local cd = lutGet(lutOf(aero, sec, 'LUT_AOA_CD'), angle, 0) * num(aero, sec, 'CD_GAIN', 1)
+        local ghLut = lutOf(aero, sec, 'LUT_GH_CL')
+        if ghLut then
+          local peak = lutPeak(ghLut, 0, 0.25, 50)
+          if peak and peak > 0 and peak < 1 then cl = cl * peak end
+        end
+        local pos = list(aero, sec, 'POSITION')
+        local z = pos and tonumber(pos[3]) or 0
+        local frontShare = clamp((b + z) / L, -0.5, 1.5)
+        claF = claF + cl * area * frontShare
+        claR = claR + cl * area * (1 - frontShare)
+        cda = cda + cd * area
+      end
+    end
+  end
+  info.claF, info.claR, info.cda = claF, claR, cda
+  local rho = opts.airDensity or 1.225
+
+  -- brakes
+  local brakeT = num(brakes, 'DATA', 'MAX_TORQUE', 1500)
+  local bias = clamp(opts.brakeBias or num(brakes, 'DATA', 'FRONT_SHARE', 0.6), 0.3, 0.9)
+  local capF = 2 * brakeT * bias / tf.radius          -- torque is per wheel
+  local capR = 2 * brakeT * (1 - bias) / tr.radius
+  local abs = opts.abs
+  if abs == nil then abs = num(elec, 'ABS', 'PRESENT', 0) > 0 end
+  info.abs, info.bias = abs, bias
+
+  -- drivetrain
+  local driveType = (str(drive, 'TRACTION', 'TYPE') or 'RWD'):upper()
+  local gears = {}
+  for g = 1, math.floor(num(drive, 'GEARS', 'COUNT', 0)) do
+    local r = num(drive, 'GEARS', 'GEAR_' .. g, 0)
+    if r > 0 then gears[#gears + 1] = r end
+  end
+  local final = num(drive, 'GEARS', 'FINAL', 4)
+  local limiter = num(engine, 'ENGINE_DATA', 'LIMITER', 0)
+  local power = src.lut('power.lut')
+  local boost = 0
+  for t = 0, 5 do
+    local mb = num(engine, 'TURBO_' .. t, 'MAX_BOOST', -1)
+    if mb < 0 then break end
+    local wg = num(engine, 'TURBO_' .. t, 'WASTEGATE', 0)
+    boost = boost + ((wg > 0 and wg < mb) and wg or mb)
+  end
+  if limiter <= 0 and power then
+    local lo, hi = power:bounds()
+    limiter = hi and hi.x or 7000
+  end
+  info.drive = driveType
+  local driveR = driveType == 'FWD' and tf.radius or tr.radius
+
+  local function axleLoads(v)
+    local q = 0.5 * rho * v * v
+    return mass * G * cg + q * claF, mass * G * (1 - cg) + q * claR, q * cda
+  end
+
+  -- sum of mu*Fz over the two wheels of an axle with a load transfer between them
+  local function axleForce(mu, axleFz, transfer)
+    local l, r = axleFz / 2 + transfer, axleFz / 2 - transfer
+    if r < 0 then l, r = axleFz, 0 end
+    return mu(l) * l + (r > 0 and mu(r) * r or 0)
+  end
+
+  local function lateral(v)
+    local fzF, fzR = axleLoads(v)
+    local ay = 1.2 * G
+    for _ = 1, 8 do
+      local dF = mass * ay * h / trackF * cg
+      local dR = mass * ay * h / trackR * (1 - cg)
+      local fy = axleForce(tf.muY, fzF, dF) + axleForce(tr.muY, fzR, dR)
+      ay = fy * grip * latWet * wetSpeed(v, 1) * M.LAT_EFF / mass
+    end
+    return ay
+  end
+
+  local function braking(v)
+    local fzF0, fzR0, drag = axleLoads(v)
+    local ax = 1.0 * G
+    for _ = 1, 8 do
+      local shift = mass * ax * h / L
+      local fzF, fzR = fzF0 + shift, math.max(0, fzR0 - shift)
+      local fxF = 2 * tf.muX(fzF / 2) * (fzF / 2) * grip * wetSpeed(v, 0.5)
+      local fxR = fzR > 0 and 2 * tr.muX(fzR / 2) * (fzR / 2) * grip * wetSpeed(v, 0.5) or 0
+      local total
+      if abs then
+        total = math.min(fxF, capF) + math.min(fxR, capR)
+      else
+        -- without ABS the bias decides which axle locks first
+        local share = capF / (capF + capR)
+        total = math.min(fxF / share, fxR / (1 - share), capF + capR)
+      end
+      ax = (total * M.BRAKE_EFF + drag) / mass + M.ROLLING * G
+    end
+    return ax
+  end
+
+  local function accel(v)
+    local fzF0, fzR0, drag = axleLoads(v)
+    local fDrive = 0
+    if power and #gears > 0 then
+      local wheelRpm = v / driveR * 60 / (2 * math.pi)
+      for _, r in ipairs(gears) do
+        local rpm = wheelRpm * r * final
+        if rpm <= limiter * 1.01 then
+          rpm = math.max(rpm, limiter * 0.55)     -- launch: clutch slip keeps revs up
+          local torque = lutGet(power, rpm, 0) * (1 + boost)
+          local f = torque * r * final * M.DRIVE_EFF / driveR
+          if f > fDrive then fDrive = f end
+        end
+      end
+    else
+      fDrive = mass * 0.6 * G
+    end
+    -- traction: weight moves to the rear when accelerating
+    local a = fDrive / mass
+    for _ = 1, 4 do
+      local shift = mass * a * h / L
+      local fzF, fzR = math.max(0, fzF0 - shift), fzR0 + shift
+      local trac
+      if driveType == 'FWD' then trac = 2 * tf.muX(fzF / 2) * (fzF / 2)
+      elseif driveType == 'AWD' then trac = 2 * tf.muX(fzF / 2) * (fzF / 2) + 2 * tr.muX(fzR / 2) * (fzR / 2)
+      else trac = 2 * tr.muX(fzR / 2) * (fzR / 2) end
+      a = (math.min(fDrive, trac * grip * M.BRAKE_EFF) - drag) / mass - M.ROLLING * G
+    end
+    return a
+  end
+
+  -- tables per speed
+  local LAT, BRK, ACC = {}, {}, {}
+  local n = math.floor(M.TABLE_MAX / M.TABLE_STEP)
+  local vTop = nil
+  for i = 0, n do
+    local v = i * M.TABLE_STEP
+    LAT[i], BRK[i], ACC[i] = lateral(v), braking(v), accel(v)
+    if not vTop and i > 5 and ACC[i] <= 0 then
+      local a0 = ACC[i - 1]
+      vTop = (i - 1 + a0 / math.max(1e-6, a0 - ACC[i])) * M.TABLE_STEP
+    end
+  end
+  m.vTop = vTop or M.TABLE_MAX
+
+  local function lookup(t, v)
+    local x = clamp(v, 0, M.TABLE_MAX) / M.TABLE_STEP
+    local i = math.floor(x)
+    if i >= n then return t[n] end
+    local f = x - i
+    return t[i] + (t[i + 1] - t[i]) * f
+  end
+  m.lat = function(v) return lookup(LAT, v) end
+  m.brake = function(v) return lookup(BRK, v) end
+  m.accel = function(v) return math.max(0.2, lookup(ACC, v)) end
+
+  info.muF = tf.muY(mass * G * cg / 2)
+  info.muR = tr.muY(mass * G * (1 - cg) / 2)
+  return m
+end
+
+return M
