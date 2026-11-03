@@ -52,7 +52,10 @@ local S = ac.storage({
   nightPreview = false, -- force the night brightness (to tune it in daylight)
   nightBright = 3.0,  -- brightness at full night (blends from the day brightness through twilight)
   domino = true,      -- red blocks stand up and fall when you brake
-  brakeMark = true,   -- violet marker exactly at the brake point
+  brakeMark = true,   -- marker exactly at the brake point
+  markCol = rgb(0.75, 0.30, 1.00),   -- its colour (violet)
+  markW = 4.0, markH = 0.6,          -- its width across the track and the height of its wall (m)
+  diag = false,       -- show diagnostics (sky, grip, water) in the Look tab
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
   learn = true,       -- per-corner learning on
@@ -225,7 +228,8 @@ local function buildPalette()
     local m = dayB * (nightB / dayB) ^ nb
     PAL.dayB, PAL.nightB, PAL.m = dayB, nightB, m   -- shown in Settings
     PAL[k] = rgbm(r * m, g * m, b * m, 1)
-    PAL.mark = rgbm(0.75 * m, 0.30 * m, 1.00 * m, 1)   -- brake point marker (violet)
+    local mc = S.markCol
+    PAL.mark = rgbm(mc.r * m, mc.g * m, mc.b * m, 1)   -- brake point marker
   end
 end
 
@@ -1719,9 +1723,9 @@ local function drawLine3D()
     end
   end
 
-  -- violet marker across the line at each brake point: a flat bar plus a low wall on its far edge
+  -- marker across the line at each brake point: a flat bar plus a wall standing on its near edge
   if S.brakeMark and PAL.mark then
-    local hw = math.max(1.5, S.lineW * 2, (shape and S[({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]] or 0.5) * 2)
+    local hw = S.markW / 2
     for b = 1, nbp do
       local j = BP[b]
       place(Q1, j, -hw, 0, 1, 0)
@@ -1729,11 +1733,13 @@ local function drawLine3D()
       place(Q3, j, hw, 0.8, 1, 0)
       place(Q4, j, -hw, 0.8, 1, 0)
       render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
-      place(Q1, j, -hw, 0.8, 0, 0)
-      place(Q2, j, hw, 0.8, 0, 0)
-      place(Q3, j, hw, 0.8, 0, 0.7)
-      place(Q4, j, -hw, 0.8, 0, 0.7)
-      render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
+      if S.markH > 0.02 then
+        place(Q1, j, -hw, 1, 0, 0)
+        place(Q2, j, hw, 1, 0, 0)
+        place(Q3, j, hw, 1, 0, S.markH)
+        place(Q4, j, -hw, 1, 0, S.markH)
+        render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
+      end
     end
   end
 end
@@ -2061,7 +2067,7 @@ local function tabDrive()
     offY(4)
     toggle('domino', '3D domino (red blocks stand up)')
   end
-  toggle('brakeMark', 'Violet marker at the brake point')
+  toggle('brakeMark', 'Brake point marker')
   toggle('hideGameLine', "Turn off the game's ideal line")
   if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press Ctrl+I") end
   offY(4)
@@ -2098,13 +2104,16 @@ local function tabLearning()
     local m = math.floor(t / 60)
     return string.format('%d:%06.3f', m, t - m * 60)
   end
-  local beaten = bestLapMs > 0 and bestLapMs / 1000 < aiLapT
-  ui.textColored(string.format('AI expected  %s  (+/- %.1f s)', fmtLap(aiLapT), aiLapErr),
-    beaten and C.green or C.violet)
+  -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
+  -- more than something to match. Falls back to the reference line when the car's own line isn't there.
+  local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
+  ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
   if bestLapMs > 0 then
-    ui.sameLine()
-    ui.textColored(string.format('   Your best  %s', fmtLap(bestLapMs / 1000)),
-      beaten and C.violet or C.grey)
+    local gap = bestLapMs / 1000 - ideal
+    ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
+    ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
+  else
+    hint('Your best lap shows up after you finish a lap.')
   end
   local ok, e = pcall(drawMap, math.floor(availW()), 240)
   if not ok then ui.text('Map unavailable: ' .. tostring(e)) end
@@ -2126,12 +2135,12 @@ end
 -- Three colour buttons (click to pick) and a reset
 local DEFAULT_COLORS = {
   colGo = { 0.05, 0.85, 0.00 }, colWarn = { 1.00, 0.85, 0.00 }, colBrake = { 1.00, 0.04, 0.02 },
+  markCol = { 0.75, 0.30, 1.00 },
 }
 local PICKER_FLAGS = ui.ColorPickerFlags and (ui.ColorPickerFlags.NoAlpha + ui.ColorPickerFlags.NoSidePreview) or nil
 local function colors()
-  ui.text('Colours')
-  for i, item in ipairs({ { 'colGo', 'Clear' }, { 'colWarn', 'Ready' }, { 'colBrake', 'Brake' } }) do
-    ui.sameLine(0, i == 1 and 12 or 16)
+  for i, item in ipairs({ { 'colGo', 'Clear' }, { 'colWarn', 'Ready' }, { 'colBrake', 'Brake' }, { 'markCol', 'Brake marker' } }) do
+    if i % 2 == 0 then ui.sameLine(0, 24) end
     local key = item[1]
     -- the swatch opens a colour picker popup; the picker edits the colour in place
     if ui.colorButton('##' .. key, S[key], PICKER_FLAGS, vec2(22, 22)) then
@@ -2145,14 +2154,14 @@ local function colors()
     ui.sameLine(0, 4)
     ui.text(item[2])
   end
-  ui.sameLine(0, 16)
-  if ui.button('Reset##colors') then
+  offY(2)
+  if ui.button('Reset colours##colors') then
     for key, d in pairs(DEFAULT_COLORS) do S[key] = rgb(d[1], d[2], d[3]) end
     buildPalette()
   end
 end
 
-local function tabSettings()
+local function tabCar()
   header('Car')
   if ui.checkbox('Use the data of this car', S.useCar) then
     S.useCar = not S.useCar
@@ -2174,23 +2183,21 @@ local function tabSettings()
   slider('wetLoss', 'Wet grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
   slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
   slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
+  hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
+end
 
-  header('Look')
+local function tabLook()
+  header('Colours')
   colors()
-  offY(4)
+
+  header('Brightness')
+  slider('bright', 'Day', 0.3, 15.0, '%.1f', 'palette')
+  slider('nightBright', 'Night', 0.3, 15.0, '%.1f', 'palette')
+  toggle('nightPreview', 'Preview night')
+
+  header('Line')
   slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
   slider('warnShare', 'Ready zone', 10, 150, '%.0f%%')
-  slider('bright', 'Day brightness', 0.3, 15.0, '%.1f', 'palette')
-  slider('nightBright', 'Night brightness', 0.3, 15.0, '%.1f', 'palette')
-  toggle('nightPreview', 'Preview night')
-  hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
-    PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
-    PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
-  local okG, simG = pcall(ac.getSim)
-  local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
-  hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
-    num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
-  hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
   slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
   local style = math.floor(S.style + 0.5)
   local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
@@ -2198,6 +2205,22 @@ local function tabSettings()
   if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
   slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
   if style == 4 then slider('gap', 'Spacing', 2, 12, '%.0f m') end
+
+  header('Brake marker')
+  slider('markW', 'Width', 1.0, 10.0, '%.1f m')
+  slider('markH', 'Height', 0.0, 2.0, '%.2f m')
+
+  if S.diag then
+    header('Diagnostics')
+    hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
+      PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
+      PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
+    local okG, simG = pcall(ac.getSim)
+    local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
+    hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
+      num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
+    hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+  end
 end
 
 -- Signature: author and where to reach them. The version is read from manifest.ini, so it never goes stale.
@@ -2220,12 +2243,15 @@ local function tabAbout()
   ui.sameLine()
   if ui.button('Copy##discord') then pcall(ac.setClipboardText, c.discord) end
   hint('Bugs, ideas or how it drives for you: find me there.')
+  offY(6)
+  toggle('diag', 'Show diagnostics (in the Look tab)')
 end
 
 local TABS = {
   { 'Drive', tabDrive },
+  { 'Look', tabLook },
+  { 'Car', tabCar },
   { 'Learning', tabLearning },
-  { 'Settings', tabSettings },
   { 'About', tabAbout },
 }
 
