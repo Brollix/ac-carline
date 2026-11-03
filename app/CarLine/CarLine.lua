@@ -52,9 +52,12 @@ local S = ac.storage({
   nightPreview = false, -- force the night brightness (to tune it in daylight)
   nightBright = 3.0,  -- brightness at full night (blends from the day brightness through twilight)
   domino = true,      -- red blocks stand up and fall when you brake
+  waveH = 0.5,        -- line style: how high the red part rises (m, 0 = flat)
   brakeMark = true,   -- marker exactly at the brake point
   markCol = rgb(0.75, 0.30, 1.00),   -- its colour (violet)
   markW = 4.0, markH = 0.6,          -- its width across the track and the height of its wall (m)
+  markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
+  markShrink = true,                 -- it shrinks as the braking still needed gets smaller
   diag = false,       -- show diagnostics (sky, grip, water) in the Look tab
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
@@ -303,7 +306,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   for _ = 1, 2 do
     for i = N, 1, -1 do
       local nv = vp[idx(i + 1)]
-      local a = sb * gs * brakeAcc(nv)
+      local a = sb * gs * brakeAcc(nv) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
       local lim = math.sqrt(nv * nv + 2 * a * dd[i])
       if lim < vp[i] then vp[i] = lim end
     end
@@ -558,6 +561,18 @@ end
 
 local function applyGM()
   for i = 1, N do GM[i] = 1 end
+  -- braking factor per point (learned: how much harder than the model you really slow down before a corner)
+  local bm = PAL.bm
+  if not bm then bm = {} PAL.bm = bm end
+  for i = 1, N do bm[i] = 1 end
+  for _, c in ipairs(CORN) do
+    if (c.bmult or 1) > 1.0001 then
+      for o = -c.zsOff, 0 do
+        local j = idx(c.m + o)
+        if c.bmult > bm[j] then bm[j] = c.bmult end
+      end
+    end
+  end
   for _, c in ipairs(CORN) do
     if math.abs(c.mult - 1) > 1e-4 then
       local taper = 8
@@ -597,8 +612,9 @@ end
 local function serialize()
   local t = { 'N;' .. N }
   for _, c in ipairs(CORN) do
-    t[#t + 1] = string.format('%d;%.5f;%d;%d;%.3f;%.4f;%.4f;%d;%.4f;%.4f;%.4f;%d;%d', c.m, c.mult, c.passes,
-      c.clean, c.bestV, c.bestT, c.baseSum, c.baseN, c.lastT, c.ownT, c.aiBestT, c.useOwn and 1 or 0, c.ownStart or 0)
+    t[#t + 1] = string.format('%d;%.5f;%d;%d;%.3f;%.4f;%.4f;%d;%.4f;%.4f;%.4f;%d;%d;%.4f', c.m, c.mult, c.passes,
+      c.clean, c.bestV, c.bestT, c.baseSum, c.baseN, c.lastT, c.ownT, c.aiBestT, c.useOwn and 1 or 0, c.ownStart or 0,
+      c.bmult or 1)
   end
   local acc = {}
   for b = 0, 40 do acc[#acc + 1] = string.format('%.3f', ACCL[b] or 0) end
@@ -638,6 +654,7 @@ local function deserialize(text)
       c.aiBestT = tonumber(f[11]) or 0
       c.useOwn = f[12] == '1'
       c.ownStart = tonumber(f[13]) or 0
+      c.bmult = tonumber(f[14]) or 1
     elseif f[1] == 'A' and f[2] and f[3] then
       vTopSeen = tonumber(f[2]) or 0
       local b = 0
@@ -669,6 +686,7 @@ end
 local function resetCorners()
   for _, c in ipairs(CORN) do
     c.mult, c.passes, c.clean, c.bestV, c.last = 1, 0, 0, 0, ''
+    c.bmult, c.pend = 1, nil
     c.bestT, c.baseSum, c.baseN, c.lastT, c.lastDelta = 0, 0, 0, 0, nil
     c.ownT, c.aiBestT, c.useOwn, c.own, c.ownStart, c.aiVirtT = 0, 0, false, nil, 0, 0
   end
@@ -711,7 +729,7 @@ local function buildCorners()
           if vo > before then before = vo end
         end
         if before > vi * 1.12 then
-          CORN[#CORN + 1] = { m = i, mult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = before,
+          CORN[#CORN + 1] = { m = i, mult = 1, bmult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = before,
             bestT = 0, baseSum = 0, baseN = 0, lastT = 0,
             ownT = 0, aiBestT = 0, useOwn = false, own = nil, ownStart = 0, aiVirtT = 0 }
         end
@@ -835,6 +853,76 @@ local function judgeLine(c, p)
   return nil
 end
 
+-- Instant learning, provisional first and confirmed later. A clean pass shows two things: the speed carried
+-- through the corner and how late it braked and still made it (the braking factor, from the points of the
+-- braking ramp where you were above the line, i.e. in the red). Both apply at once, at the apex, with weight
+-- W_APEX; the weight grows by W_STEP with each checkpoint (the next corners' apexes) passed cleanly, and
+-- completing the lap confirms it. An off or a spin in that corner takes it back.
+local LRN = { W_APEX = 0.7, W_STEP = 0.1 }
+
+function LRN.settle(c)
+  local pd = c.pend
+  if not pd then return end
+  c.mult = pd.m0 + (pd.m1 - pd.m0) * pd.w
+  c.bmult = pd.b0 + (pd.b1 - pd.b0) * pd.w
+  if pd.w >= 1 then c.pend = nil end
+end
+
+function LRN.gain(r) return math.max(r * r * 1.01 - 1, S.aggressive and 0.015 or 0.005) end
+
+-- Starts (or restarts) the provisional update of corner c from what pass p has shown. True if it changed.
+function LRN.provisional(c, p)
+  local t0, m0, b0 = VT[c.m], c.mult, c.bmult or 1
+  local m1, b1 = m0, b0
+  local r = p.minV / t0
+  if r >= 1.0 then m1 = math.min(1.50, m0 * (1 + LRN.gain(r))) end
+  local q = 1
+  for k = -c.zsOff, -1 do
+    local vk = p.vrec[k]
+    if vk then
+      local vpj = VP[idx(c.m + k)]
+      local den = vpj * vpj - t0 * t0
+      if vpj > t0 * 1.10 and den > 100 and vk > vpj then
+        local qq = (vk * vk - p.minV * p.minV) / den
+        if qq > q then q = qq end
+      end
+    end
+  end
+  if q > 1.02 then b1 = math.min(1.5, b0 * q) end
+  if m1 == m0 and b1 == b0 then return false end
+  c.pend = { m0 = m0, b0 = b0, m1 = m1, b1 = b1, t0 = t0, w = LRN.W_APEX, pass = p }
+  LRN.settle(c)
+  c.last = 'faster'
+  return true
+end
+
+-- A checkpoint was passed cleanly: every pending update (except the corner being driven) gains weight.
+function LRN.advance(except)
+  local any = false
+  for _, c in ipairs(CORN) do
+    local pd = c.pend
+    if pd and c ~= except then
+      pd.w = math.min(1, pd.w + LRN.W_STEP)
+      LRN.settle(c)
+      any = true
+    end
+  end
+  return any
+end
+
+-- Lap completed: everything pending is confirmed. True if there was anything.
+function LRN.confirmAll()
+  local any = false
+  for _, c in ipairs(CORN) do
+    if c.pend then
+      c.pend.w = 1
+      LRN.settle(c)
+      any = true
+    end
+  end
+  return any
+end
+
 local function evaluatePass(p)
   local c = p.c
   local lineMsg = nil
@@ -848,23 +936,35 @@ local function evaluatePass(p)
   local before = brakeShift(c)
   c.passes = c.passes + 1
   if p.off or p.spin then
+    local pd = c.pend
+    if pd and pd.pass == p then c.mult, c.bmult, c.pend = pd.m0, pd.b0, nil end   -- take back the provisional
     c.mult = math.max(0.70, c.mult * (1 - (aggr and 0.08 or 0.04)))
     c.last = p.spin and 'spin' or 'off track'
   else
     c.clean = c.clean + 1
     if p.minV > c.bestV then c.bestV = p.minV end
-    local r = p.minV / target
-    if r >= 1.0 then
-      -- corner speed goes with sqrt(grip), so this jumps the corner straight to the speed you just
-      -- carried (+1%) and the line is updated at the next point after the corner, not lap by lap
-      local gain = math.max(r * r * 1.01 - 1, aggr and 0.015 or 0.005)
-      c.mult = math.min(1.50, c.mult * (1 + gain))
+    local pd = c.pend
+    local done = false
+    if pd and pd.pass == p then
+      -- already provisional since the apex: refresh the corner speed with the final minimum of the zone
+      local r = p.minV / pd.t0
+      pd.m1 = r >= 1.0 and math.min(1.50, pd.m0 * (1 + LRN.gain(r))) or pd.m0
+      LRN.settle(c)
       c.last = 'faster'
-    elseif r >= 0.97 then
-      c.mult = math.min(1.50, c.mult * (1 + (aggr and 0.01 or 0.003)))
-      c.last = 'at limit'
-    else
-      c.last = 'clean'
+      done = true
+    elseif LRN.provisional(c, p) then
+      done = true
+    end
+    if not done then
+      -- corner speed goes with sqrt(grip), so a faster pass jumps the corner straight to the speed carried
+      -- (+1%) and the line is updated at the next point, not lap by lap
+      local r = p.minV / target
+      if r >= 0.97 then
+        c.mult = math.min(1.50, c.mult * (1 + (aggr and 0.01 or 0.003)))
+        c.last = 'at limit'
+      else
+        c.last = 'clean'
+      end
     end
   end
   applyGM()
@@ -885,6 +985,13 @@ end
 
 local function trackLearning(car)
   if not S.learn or #CORN == 0 then prevCi = ci return end
+  -- finish line crossed: what was learned this lap is confirmed
+  if prevCi and prevCi > N * 0.9 and ci < N * 0.1 and LRN.confirmAll() then
+    applyGM()
+    computeProfile()
+    saveLearning()
+    setMsg('Lap complete: learning confirmed')
+  end
   if prevCi then
     local d = fwdSteps(prevCi, ci)
     if d > 40 and d < N - 5 then pass = nil end
@@ -903,9 +1010,25 @@ local function trackLearning(car)
     local c = CORN[z]
     local back = fwdSteps(ci, c.m)
     pass = { c = c, valid = back >= c.zsOff - 15 and v > 8, minV = 1e9, off = false, spin = false,
-      timing = false, t = 0, rec = {}, maxDev = 0 }
+      timing = false, t = 0, rec = {}, vrec = {}, maxDev = 0 }
   end
   if pass then
+    -- speed at every point of the zone (for the braking factor), and the apex: the provisional update
+    local ka = fwdSteps(pass.c.m, ci)
+    if ka > N / 2 then ka = ka - N end
+    pass.vrec[ka] = v
+    if ka >= 0 and not pass.apex then
+      pass.apex = true
+      if pass.valid and not (pass.off or pass.spin) and pass.minV < 1e8 then
+        local changed = LRN.provisional(pass.c, pass)
+        local adv = LRN.advance(pass.c)
+        if changed or adv then
+          applyGM()
+          computeProfile()
+          if changed then setMsg(string.format('C%d: line updated (provisional)', pass.c.id)) end
+        end
+      end
+    end
     -- record where you are relative to the AI line (lateral offset, metres)
     local pos = field(car, 'position')
     if pos then
@@ -1567,6 +1690,13 @@ local function place(q, j, s, f, ca, sa)
   q.z = BZ[j] + SZ[j] * s + FZ[j] * fc
 end
 
+-- Same as place, but with a plain height above the line point (h) and no tilt
+local function placeAt(q, j, s, f, h)
+  q.x = BX[j] + SX[j] * s + FX[j] * f
+  q.y = BY[j] + FY[j] * f + h
+  q.z = BZ[j] + SZ[j] * s + FZ[j] * f
+end
+
 local function drawShape(j, shape, ca, sa, col)
   for qi = 1, #shape do
     local q = shape[qi]
@@ -1578,11 +1708,14 @@ local function drawShape(j, shape, ca, sa, col)
   end
 end
 
-local function drawLine(j, halfW, len, col)
+-- h0 / h1: height of the start and the end of the strip (the line style rises in the red, like a wave)
+local function drawLine(j, halfW, len, col, h0, h1)
   place(Q1, j, -halfW, 0, 1, 0)
   place(Q2, j, halfW, 0, 1, 0)
   place(Q3, j, halfW, len, 1, 0)
   place(Q4, j, -halfW, len, 1, 0)
+  if h0 then Q1.y = Q1.y + h0 Q2.y = Q2.y + h0 end
+  if h1 then Q3.y = Q3.y + h1 Q4.y = Q4.y + h1 end
   render.quad(Q1, Q2, Q3, Q4, col, nil, true)
 end
 
@@ -1648,6 +1781,8 @@ local function drawLine3D()
   -- brake points ahead: the first red point on the way in (nearest end of each red stretch)
   local BP = PAL.bp
   if not BP then BP = {} PAL.bp = BP end
+  local BPD = PAL.bpd          -- distance each one needs to brake from your speed (sets its size)
+  if not BPD then BPD = {} PAL.bpd = BPD end
   local nbp = 0
   for o = toO, fromO, -1 do
     local j = idx(ci + o)
@@ -1671,7 +1806,7 @@ local function drawLine3D()
         local wet = 1 + 0.5 * ((modelInputs and modelInputs.water) or 0)
         warnDist = math.max(5, (brakeD * S.warnShare / 100 + v * 0.8) * wet)
         prevRed = false
-        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) end
+        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) BPD[nbp] = brakeD end
       end
       distToRed = distToRed + D[j]
       if distToRed < warnDist then
@@ -1724,7 +1859,15 @@ local function drawLine3D()
     if every > 1 and j % every ~= 0 then
       -- gap between chevrons
     elseif shape == nil then
-      drawLine(j, S.lineW / 2, D[j] * 1.02, col)
+      -- Line style: the strip rises where it is red and comes down as it turns into the other colours, a wave
+      -- that travels along the line (same smoothed target and easing as the standing shapes)
+      local h0, h1
+      if S.waveH > 0.01 then
+        local a = ANG[j] + (TG[o - fromO + 1] - ANG[j]) * ease
+        ANG[j] = a
+        h0, h1 = a * S.waveH, ANG[idx(j + 1)] * S.waveH
+      end
+      drawLine(j, S.lineW / 2, D[j] * 1.02, col, h0, h1)
     else
       local ca, sa = 1, 0
       if useTilt then
@@ -1740,21 +1883,52 @@ local function drawLine3D()
     end
   end
 
-  -- marker across the line at each brake point: a flat bar plus a wall standing on its near edge
+  -- Marker across the line at each brake point: a flat bar plus a wall standing on its near edge. Each one is
+  -- remembered between frames and eased (lerp) toward where the brake point is now, so it glides along the line
+  -- instead of jumping from point to point, and its size eases toward how much braking is still needed
+  -- (a hard stop is full size, a lift is small): it shrinks as you slow down.
   if S.brakeMark and PAL.mark then
-    local hw = S.markW / 2
+    local ke = 1 - math.exp(-frameDt * 12)
+    local mk, new = PAL.mk or {}, {}
     for b = 1, nbp do
-      local j = BP[b]
-      place(Q1, j, -hw, 0, 1, 0)
-      place(Q2, j, hw, 0, 1, 0)
-      place(Q3, j, hw, 0.8, 1, 0)
-      place(Q4, j, -hw, 0.8, 1, 0)
+      local t = BP[b]
+      local want = S.markShrink and math.min(1, math.max(0.25, BPD[b] / 120)) or 1
+      local hit, hd
+      for _, m in ipairs(mk) do
+        if not m.used then
+          local d = math.abs(((t - m.p + N / 2) % N) - N / 2)
+          if d < 40 and (not hd or d < hd) then hit, hd = m, d end
+        end
+      end
+      if hit then
+        hit.used = true
+        local d = ((t - hit.p + N / 2) % N) - N / 2
+        hit.p = (hit.p + d * ke - 1) % N + 1
+        hit.s = hit.s + (want - hit.s) * ke
+        new[#new + 1] = hit
+      else
+        new[#new + 1] = { p = t, s = want, used = true }
+      end
+    end
+    for _, m in ipairs(new) do m.used = nil end
+    PAL.mk = new
+    for _, m in ipairs(new) do
+      local j0 = math.floor(m.p)
+      local j = idx(j0)
+      local f0 = (m.p - j0) * D[j] + S.markF
+      local hw, y0 = S.markW * m.s / 2, S.markY
+      local sx = S.markX
+      placeAt(Q1, j, sx - hw, f0, y0)
+      placeAt(Q2, j, sx + hw, f0, y0)
+      placeAt(Q3, j, sx + hw, f0 + 0.8 * m.s, y0)
+      placeAt(Q4, j, sx - hw, f0 + 0.8 * m.s, y0)
       render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
       if S.markH > 0.02 then
-        place(Q1, j, -hw, 1, 0, 0)
-        place(Q2, j, hw, 1, 0, 0)
-        place(Q3, j, hw, 1, 0, S.markH)
-        place(Q4, j, -hw, 1, 0, S.markH)
+        local h = S.markH * m.s
+        placeAt(Q1, j, sx - hw, f0, y0)
+        placeAt(Q2, j, sx + hw, f0, y0)
+        placeAt(Q3, j, sx + hw, f0, y0 + h)
+        placeAt(Q4, j, sx - hw, f0, y0 + h)
         render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
       end
     end
@@ -2221,6 +2395,7 @@ local function tabLook()
   local lo, hi = 0.10, 2.00
   if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
   slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
+  if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
   if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
   if style == 4 then
     slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
@@ -2229,7 +2404,14 @@ local function tabLook()
 
   header('Brake marker')
   slider('markW', 'Width', 1.0, 10.0, '%.1f m')
-  slider('markH', 'Height', 0.0, 2.0, '%.2f m')
+  slider('markH', 'Wall height', 0.0, 2.0, '%.2f m')
+  slider('markX', 'Side (+ right)', -10.0, 10.0, '%.1f m')
+  slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
+  slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
+  toggle('markShrink', 'Shrink as braking eases')
+  if ui.button('Reset marker##mark') then
+    S.markX, S.markY, S.markF, S.markW, S.markH = 0, 0, 0, 4.0, 0.6
+  end
 
   if S.diag then
     header('Diagnostics')

@@ -4,6 +4,18 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## Unreleased
+
+| Area | Change |
+|---|---|
+| **Faster learning** | A clean pass is applied at the apex (provisional, weight 70%), gains weight with each next corner passed cleanly, and is confirmed when the lap is completed. An off or a spin in that corner takes it back |
+| **Braking learned per corner** | If you slowed down from a point in the red and still made the corner, that braking becomes the model's for that approach (up to x1.5), so the red moves to where you really brake |
+| **Smoother motion** | Finer colour steps, the standing height is smoothed along the line, and the animation is frame-rate independent |
+| **Brake marker** | It glides along the line instead of jumping, shrinks as the braking still needed gets smaller, and can be moved against the line: side, up or down, forward or back |
+| **Line style** | The red part rises like a wave and comes down as it turns into the other colours (wave height setting) |
+
+---
+
 ## 0.5.0: brake marker, About tab and a reorganized window
 
 | Area | Change |

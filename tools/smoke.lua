@@ -19,7 +19,8 @@ _G.rgbm = function(r, g, b, m) return { r = r, g = g, b = b, mult = m } end
 _G.rgb = function(r, g, b) return { r = r, g = g, b = b } end
 
 -- anything not mocked explicitly: a table that accepts any call or field access
-local stub = setmetatable({}, { __index = function(t) return t end, __call = function() return nil end })
+local stub = setmetatable({}, { __index = function(t) return t end, __call = function() return nil end,
+  __add = function() return 0 end })   -- flags are added together (ui.ColorPickerFlags.NoAlpha + ...)
 
 -- track: straight 600 m, hairpin r=40, straight 600 m, fast corner r=180 (stadium-ish, closed loop)
 local SEG = {}
