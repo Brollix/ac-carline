@@ -1862,7 +1862,7 @@ local function drawMark(p, alpha, gear)
   if gear and S.markGear then
     local t = PAL.txtC
     if not t then t = rgbm(1, 1, 1, 1) PAL.txtC = t end
-    t.mult = math.min(1, alpha + 0.3)
+    t.mult = alpha                       -- fades with the circle
     render.debugText(Q1, tostring(gear), t, math.max(1, r * 1.6))
   end
 end
@@ -2011,7 +2011,7 @@ local function drawLine3D()
     local mk, new = PAL.mk or {}, {}
     for b = 1, nbp do
       local t = BP[b]
-      local want = S.markShrink and math.min(1, math.max(0.12, BPD[b] / 120)) or 1
+      local want = S.markShrink and math.min(1, math.max(0, BPD[b] / 120)) or 1
       local hit, hd
       for _, m in ipairs(mk) do
         if not m.used then
