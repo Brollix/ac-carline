@@ -52,6 +52,8 @@ local S = ac.storage({
   nightPreview = false, -- force the night brightness (to tune it in daylight)
   nightBright = 3.0,  -- brightness at full night (blends from the day brightness through twilight)
   domino = true,      -- red blocks stand up and fall when you brake
+  brakeMark = true,   -- violet marker exactly at the brake point
+  hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
   learn = true,       -- per-corner learning on
   aggressive = false, -- aggressive learning
@@ -223,6 +225,7 @@ local function buildPalette()
     local m = dayB * (nightB / dayB) ^ nb
     PAL.dayB, PAL.nightB, PAL.m = dayB, nightB, m   -- shown in Settings
     PAL[k] = rgbm(r * m, g * m, b * m, 1)
+    PAL.mark = rgbm(0.75 * m, 0.30 * m, 1.00 * m, 1)   -- brake point marker (violet)
   end
 end
 
@@ -1517,10 +1520,30 @@ local function hotkey()
   hotWas = now and true or false
 end
 
+-- The game's own ideal line draws over ours. If it is on, press the same command as Ctrl+I, one candidate
+-- name at a time (the name isn't documented) until it goes off; at most once every 2 s, and if nothing works
+-- the window tells you to press Ctrl+I yourself.
+local IDEAL_CMDS = { 'IDEAL_LINE', 'idealLine', 'Ideal Line', 'ideal line' }
+local idealTry, idealAt = 0, -10
+local function idealOff()
+  if not S.hideGameLine then PAL.idealOn = false return end
+  local okU, ui0 = pcall(ac.getUI)
+  local shown = okU and ui0 and ui0.idealLineShown
+  PAL.idealOn = shown and true or false
+  if not shown then idealTry = 0 return end
+  local now = os.clock()
+  if now - idealAt < 2 or idealTry >= #IDEAL_CMDS then return end
+  idealAt = now
+  idealTry = idealTry + 1
+  local okC, res = pcall(ac.trySimKeyPressCommand, IDEAL_CMDS[idealTry])
+  Log.write('info', string.format("game ideal line is on: tried command '%s' -> %s", IDEAL_CMDS[idealTry], tostring(okC and res)))
+end
+
 function script.update(dt)
   frameDt = dt or 0.016
   Log.guard('update', update, dt)
   pcall(hotkey)
+  pcall(idealOff)
 end
 
 end
@@ -1618,6 +1641,10 @@ local function drawLine3D()
   local KCP = PAL.kcp
   if not KCP then KCP = {} PAL.kcp = KCP end
   local capRun = false
+  -- brake points ahead: the first red point on the way in (nearest end of each red stretch)
+  local BP = PAL.bp
+  if not BP then BP = {} PAL.bp = BP end
+  local nbp = 0
   for o = toO, fromO, -1 do
     local j = idx(ci + o)
     local r = v / VP[j]
@@ -1640,6 +1667,7 @@ local function drawLine3D()
         local wet = 1 + 0.5 * ((modelInputs and modelInputs.water) or 0)
         warnDist = math.max(5, (brakeD * S.warnShare / 100 + v * 0.8) * wet)
         prevRed = false
+        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) end
       end
       distToRed = distToRed + D[j]
       if distToRed < warnDist then
@@ -1688,6 +1716,24 @@ local function drawLine3D()
         end
       end
       drawShape(j, shape, ca, sa, col)
+    end
+  end
+
+  -- violet marker across the line at each brake point: a flat bar plus a low wall on its far edge
+  if S.brakeMark and PAL.mark then
+    local hw = math.max(1.5, S.lineW * 2, (shape and S[({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]] or 0.5) * 2)
+    for b = 1, nbp do
+      local j = BP[b]
+      place(Q1, j, -hw, 0, 1, 0)
+      place(Q2, j, hw, 0, 1, 0)
+      place(Q3, j, hw, 0.8, 1, 0)
+      place(Q4, j, -hw, 0.8, 1, 0)
+      render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
+      place(Q1, j, -hw, 0.8, 0, 0)
+      place(Q2, j, hw, 0.8, 0, 0)
+      place(Q3, j, hw, 0.8, 0, 0.7)
+      place(Q4, j, -hw, 0.8, 0, 0.7)
+      render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
     end
   end
 end
@@ -2015,6 +2061,9 @@ local function tabDrive()
     offY(4)
     toggle('domino', '3D domino (red blocks stand up)')
   end
+  toggle('brakeMark', 'Violet marker at the brake point')
+  toggle('hideGameLine', "Turn off the game's ideal line")
+  if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press Ctrl+I") end
   offY(4)
   if ui.checkbox('Fastest line for this car', S.optimal) then
     S.optimal = not S.optimal
