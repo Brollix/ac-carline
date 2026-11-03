@@ -1,4 +1,4 @@
-CARLINE v0.5.0 - Racing line computed from your car's data
+CARLINE v0.6.0 - Racing line computed from your car's data
 =========================================================
 
 A dynamic racing line for Assetto Corsa. Instead of guessing how much grip

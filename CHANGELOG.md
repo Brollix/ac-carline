@@ -4,7 +4,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased
+## 0.6.0: faster learning, sector times and a circle for the brake point
 
 | Area | Change |
 |---|---|
@@ -13,7 +13,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | **Smoother motion** | Finer colour steps, the standing height is smoothed along the line, and the animation is frame-rate independent |
 | **Brake marker** | A circle on the road, colour and size are settings. It glides along the line instead of jumping, fades as the braking still needed gets smaller, and can be moved against the line: side, up or down, forward or back. A **Preview** switch shows one on the line ahead of the car (following it) to set it up without waiting for a braking zone |
 | **Window** | Tabs are Drive, Look, Laps and About. Pick a line style in Drive and its settings show right under it. Car tuning is a closed section of Drive. What it learned per corner and the track map are closed sections of Laps. The car's data and learning are always on, so their switches are gone |
-| **Sector times** | Learning shows this lap's sectors, the last lap, the best of each sector and the gap, and the best sectors added up. Only where the track has sectors |
+| **Sector times** | Laps shows this lap's sectors, the last lap, the best of each sector and the gap, and the best sectors added up. Only where the track has sectors |
 | **Line style** | The red part rises like a wave and comes down as it turns into the other colours (wave height setting) |
 
 ---
