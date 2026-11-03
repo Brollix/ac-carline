@@ -2000,6 +2000,16 @@ end
 
 local function hint(text) ui.textColored(text, C.dim) end
 
+-- Collapsible section (a plain header when the tree widget isn't there)
+local function section(title, open, fn)
+  if not ui.treeNode then header(title) fn() return end
+  if open and ui.TreeNodeFlags and ui.TreeNodeFlags.DefaultOpen then
+    ui.treeNode(title, ui.TreeNodeFlags.DefaultOpen, fn)
+  else
+    ui.treeNode(title, fn)
+  end
+end
+
 local function slider(key, label, min, max, fmt, rebuild)
   if ui.setNextItemWidth then ui.setNextItemWidth(availW()) end
   local val, changed = ui.slider('##' .. key, S[key], min, max, label .. ': ' .. fmt)
@@ -2320,43 +2330,113 @@ local function tabDrive()
       if ui.button('Recompute') then startOptimizer(true) end
     end
   end
-  offY(4)
-  toggle('learn', 'Learn from my laps')
+end
+
+local function fmtLap(t)
+  local m = math.floor(t / 60)
+  return string.format('%d:%06.3f', m, t - m * 60)
+end
+
+-- Sector times of the main car. The game keeps them as 0-based arrays in milliseconds; this gives seconds per
+-- sector (0 = no time yet) and how many there are.
+local function readSplits(arr)
+  local out, n = {}, 0
+  if arr then
+    local okN, cnt = pcall(function() return #arr end)
+    n = okN and type(cnt) == 'number' and cnt or 0
+    for i = 0, n - 1 do
+      local okV, x = pcall(function() return arr[i] end)
+      out[i + 1] = (okV and type(x) == 'number' and x > 0) and x / 1000 or 0
+    end
+  end
+  return out, n
+end
+
+local function fmtSec(x)
+  if x <= 0 then return '   -   ' end
+  if x < 60 then return string.format('%7.3f', x) end
+  return fmtLap(x)
+end
+
+-- Sector table: this lap so far, last lap, best, and last against best. False if the track has no sectors.
+local function sectorsTable()
+  local okC, car = pcall(ac.getCar, 0)
+  if not okC or not car then return false end
+  local cur, nc = readSplits(field(car, 'currentSplits'))
+  local last, nl = readSplits(field(car, 'lastSplits'))
+  local best, nb = readSplits(field(car, 'bestSplits'))
+  local n = math.max(nc, nl, nb)
+  if n < 2 then return false end
+  -- the game may give running totals instead of sector times: if the last one adds up to the last lap, take
+  -- the differences
+  local lapPrev = (field(car, 'previousLapTimeMs') or 0) / 1000
+  if lapPrev > 10 and nl >= 2 and last[nl] > 0 then
+    local rising = true
+    for i = 2, nl do if last[i] <= last[i - 1] then rising = false end end
+    PAL.cumSplits = rising and math.abs(last[nl] - lapPrev) < 0.015 * lapPrev
+  end
+  if PAL.cumSplits then
+    for _, arr in ipairs({ last, cur }) do
+      for i = n, 2, -1 do
+        if arr[i] and arr[i] > 0 and arr[i - 1] and arr[i - 1] > 0 then arr[i] = arr[i] - arr[i - 1] end
+      end
+    end
+  end
+  ui.pushFont(ui.Font.Monospace)
+  ui.textColored('Sector   Now      Last     Best      Gap', C.title)
+  local sumBest, allBest = 0, true
+  for i = 1, n do
+    local l, b = last[i] or 0, best[i] or 0
+    local gap = (l > 0 and b > 0) and l - b or nil
+    ui.textColored(string.format('S%-2d   %s %s %s  ', i, fmtSec(cur[i] or 0), fmtSec(l), fmtSec(b)), C.grey)
+    ui.sameLine(0, 0)
+    ui.textColored(gap and string.format('%+6.2f', gap) or '    - ', gap and (gap <= 0.005 and C.green or (gap < 0.5 and C.yellow or C.orange)) or C.grey)
+    if b > 0 then sumBest = sumBest + b else allBest = false end
+  end
+  ui.popFont()
+  if allBest and sumBest > 0 then
+    ui.textColored('Best sectors added up  ' .. fmtLap(sumBest), C.violet)
+  end
+  return true
 end
 
 local function tabLearning()
+  toggle('learn', 'Learn from my laps')
   toggle('aggressive', 'Aggressive learning')
-  header('Track map')
-  local function fmtLap(t)
-    local m = math.floor(t / 60)
-    return string.format('%d:%06.3f', m, t - m * 60)
-  end
-  -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
-  -- more than something to match. Falls back to the reference line when the car's own line isn't there.
-  local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
-  ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
-  if bestLapMs > 0 then
-    local gap = bestLapMs / 1000 - ideal
-    ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
-    ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
-  else
-    hint('Your best lap shows up after you finish a lap.')
-  end
-  local ok, e = pcall(drawMap, math.floor(availW()), 240)
-  if not ok then ui.text('Map unavailable: ' .. tostring(e)) end
 
-  header('Corners')
-  cornersTable()
+  section('Lap times', true, function()
+    -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
+    -- more than something to match. Falls back to the reference line when the car's own line isn't there.
+    local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
+    ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
+    if bestLapMs > 0 then
+      local gap = bestLapMs / 1000 - ideal
+      ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
+      ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
+    else
+      hint('Your best lap shows up after you finish a lap.')
+    end
+    offY(4)
+    if not sectorsTable() then hint('This track has no sector times.') end
+  end)
 
-  offY(6)
-  if ui.button('Reset learning') then
-    resetCorners()
-    applyGM()
-    applyLines()
-    computeProfile()
-    saveLearning()
-    setMsg('Learning reset for this car and track')
-  end
+  section('Corners', true, function()
+    cornersTable()
+    offY(6)
+    if ui.button('Reset learning') then
+      resetCorners()
+      applyGM()
+      applyLines()
+      computeProfile()
+      saveLearning()
+      setMsg('Learning reset for this car and track')
+    end
+  end)
+
+  section('Track map', false, function()
+    local ok, e = pcall(drawMap, math.floor(availW()), 240)
+    if not ok then ui.text('Map unavailable: ' .. tostring(e)) end
+  end)
 end
 
 -- Three colour buttons (click to pick) and a reset
@@ -2414,51 +2494,54 @@ local function tabCar()
 end
 
 local function tabLook()
-  header('Colours')
-  colors()
+  section('Colours', true, colors)
 
-  header('Brightness')
-  slider('bright', 'Day', 0.3, 15.0, '%.1f', 'palette')
-  slider('nightBright', 'Night', 0.3, 15.0, '%.1f', 'palette')
-  toggle('nightPreview', 'Preview night')
+  section('Brightness', true, function()
+    slider('bright', 'Day', 0.3, 15.0, '%.1f', 'palette')
+    slider('nightBright', 'Night', 0.3, 15.0, '%.1f', 'palette')
+    toggle('nightPreview', 'Preview night')
+  end)
 
-  header('Line')
-  slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
-  slider('warnShare', 'Ready zone', 10, 150, '%.0f%%')
-  slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
-  local style = math.floor(S.style + 0.5)
-  local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
-  local lo, hi = 0.10, 2.00
-  if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
-  slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
-  if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
-  if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
-  if style == 4 then
-    slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
-    slider('gap', 'Spacing', 2, 12, '%.0f m')
-  end
+  section('Line', true, function()
+    slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
+    slider('warnShare', 'Ready zone', 10, 150, '%.0f%%')
+    slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
+    local style = math.floor(S.style + 0.5)
+    local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
+    local lo, hi = 0.10, 2.00
+    if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
+    slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
+    if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
+    if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
+    if style == 4 then
+      slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
+      slider('gap', 'Spacing', 2, 12, '%.0f m')
+    end
+  end)
 
-  header('Brake marker')
-  slider('markW', 'Width', 1.0, 10.0, '%.1f m')
-  slider('markH', 'Wall height', 0.0, 2.0, '%.2f m')
-  slider('markX', 'Side (+ right)', -10.0, 10.0, '%.1f m')
-  slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
-  slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
-  toggle('markShrink', 'Shrink as braking eases')
-  if ui.button('Reset marker##mark') then
-    S.markX, S.markY, S.markF, S.markW, S.markH = 0, 0, 0, 4.0, 0.6
-  end
+  section('Brake marker', false, function()
+    slider('markW', 'Width', 1.0, 10.0, '%.1f m')
+    slider('markH', 'Wall height', 0.0, 2.0, '%.2f m')
+    slider('markX', 'Side (+ right)', -10.0, 10.0, '%.1f m')
+    slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
+    slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
+    toggle('markShrink', 'Shrink as braking eases')
+    if ui.button('Reset marker##mark') then
+      S.markX, S.markY, S.markF, S.markW, S.markH = 0, 0, 0, 4.0, 0.6
+    end
+  end)
 
   if S.diag then
-    header('Diagnostics')
-    hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
-      PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
-      PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
-    local okG, simG = pcall(ac.getSim)
-    local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
-    hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
-      num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
-    hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+    section('Diagnostics', false, function()
+      hint(string.format('sky %s  night %.0f%%  now %.1f  (d: %.1f  n: %.1f)',
+        PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100,
+        PAL.m or 0, PAL.dayB or 0, PAL.nightB or 0))
+      local okG, simG = pcall(ac.getSim)
+      local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
+      hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
+        num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
+      hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+    end)
   end
 end
 

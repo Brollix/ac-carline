@@ -45,12 +45,13 @@ READING THE LINE
 
 TABS
 - Drive: line on/off, style (Chevrons, Arrows, Blocks, Line), brake point
-  marker, game's ideal line off, fastest line for this car, learning.
+  marker, game's ideal line off, fastest line for this car.
 - Look: colours, day/night brightness, distance ahead, warning length,
   size and thickness of the shape, size of the brake marker.
 - Car: grip/braking multipliers, wet grip loss, margins (1.00 = on the
   limit; warns too late -> lower it, too early -> raise it).
-- Learning: ideal lap time against your best, track map, corners, reset.
+- Learning: learn on/off, ideal lap time against your best, sector times,
+  corners, reset, track map.
 - About: version, author and Discord for feedback.
 
 LICENSE

@@ -110,10 +110,10 @@ On a dry road none of this applies.
 
 | Tab | What's in it |
 |---|---|
-| **Drive** | Show the line, style (Chevrons, Arrows, Blocks, Line), 3D domino option, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute**, learning on/off |
-| **Look** | The four colours (clear, ready, brake, brake marker; click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone** (length of the warning), height and width of the shape, width and height of the brake marker |
+| **Drive** | Show the line, style (Chevrons, Arrows, Blocks, Line), 3D domino option, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute** |
+| **Look** | In collapsible sections: the four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, the line (distance ahead, **Ready zone**, height, width, thickness, wave height), and the brake marker (size, and position against the line: side, up or down, forward or back) |
 | **Car** | Use the car's data, grip and braking multipliers, **Wet grip loss (slicks)**, corner and braking margins |
-| **Learning** | Aggressive learning, ideal lap time against your best and the gap, track map, table of corners, reset |
+| **Learning** | Learn on/off, aggressive learning; **Lap times** (ideal, your best, the gap, and a table of sector times with the best sectors added up); **Corners** table and reset; track map |
 | **About** | Version, author and Discord for feedback, diagnostics switch |
 
 **Margins:** 1.00 = on the limit. If it warns too late, lower the margin; too early, raise it.

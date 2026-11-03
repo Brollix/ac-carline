@@ -12,6 +12,8 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | **Braking learned per corner** | If you slowed down from a point in the red and still made the corner, that braking becomes the model's for that approach (up to x1.5), so the red moves to where you really brake |
 | **Smoother motion** | Finer colour steps, the standing height is smoothed along the line, and the animation is frame-rate independent |
 | **Brake marker** | It glides along the line instead of jumping, shrinks as the braking still needed gets smaller, and can be moved against the line: side, up or down, forward or back |
+| **Window** | Sections that open and close (Look and Learning), the learning switches moved to Learning |
+| **Sector times** | Learning shows this lap's sectors, the last lap, the best of each sector and the gap, and the best sectors added up. Only where the track has sectors |
 | **Line style** | The red part rises like a wave and comes down as it turns into the other colours (wave height setting) |
 
 ---
