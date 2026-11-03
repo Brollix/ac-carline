@@ -44,15 +44,17 @@ READING THE LINE
 - Ctrl+Shift+D turns the line on/off.
 
 TABS
-- Drive: line on/off, style (Chevrons, Arrows, Blocks, Line), brake point
-  marker, game's ideal line off, fastest line for this car.
-- Look: colours, day/night brightness, distance ahead, warning length,
-  size and thickness of the shape, size of the brake marker.
-- Car: grip/braking multipliers, wet grip loss, margins (1.00 = on the
-  limit; warns too late -> lower it, too early -> raise it).
-- Learning: learn on/off, ideal lap time against your best, sector times,
-  corners, reset, track map.
+- Drive: line on/off, brake point marker, game's ideal line off, fastest
+  line for this car. Pick the style and its settings show under it. Car
+  tuning (closed): grip/braking multipliers, wet grip loss, margins (1.00 =
+  on the limit; warns too late -> lower it, too early -> raise it).
+- Look: colours, day/night brightness, distance ahead, warning length, and
+  the brake marker (size, position against the line, fade, preview).
+- Laps: ideal lap time against your best, sector times, and (closed) what
+  it learned per corner, reset, track map.
 - About: version, author and Discord for feedback.
+
+The car's data is always used and learning is always on.
 
 LICENSE
 Copyright (c) 2026 Brollix. Free for personal use; no selling or

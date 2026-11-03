@@ -11,8 +11,8 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | **Faster learning** | A clean pass is applied at the apex (provisional, weight 70%), gains weight with each track sector crossed cleanly (the game's sector splits; if the track has none, each next corner's apex), and is confirmed when the lap is completed. An off or a spin in that corner takes it back |
 | **Braking learned per corner** | If you slowed down from a point in the red and still made the corner, that braking becomes the model's for that approach (up to x1.5), so the red moves to where you really brake |
 | **Smoother motion** | Finer colour steps, the standing height is smoothed along the line, and the animation is frame-rate independent |
-| **Brake marker** | It glides along the line instead of jumping, shrinks as the braking still needed gets smaller, and can be moved against the line: side, up or down, forward or back. A **Preview** switch shows one on the line ahead of the car (following it) to set it up without waiting for a braking zone |
-| **Window** | Sections that open and close (Look and Learning), the learning switches moved to Learning |
+| **Brake marker** | A circle on the road, colour and size are settings. It glides along the line instead of jumping, fades as the braking still needed gets smaller, and can be moved against the line: side, up or down, forward or back. A **Preview** switch shows one on the line ahead of the car (following it) to set it up without waiting for a braking zone |
+| **Window** | Tabs are Drive, Look, Laps and About. Pick a line style in Drive and its settings show right under it. Car tuning is a closed section of Drive. What it learned per corner and the track map are closed sections of Laps. The car's data and learning are always on, so their switches are gone |
 | **Sector times** | Learning shows this lap's sectors, the last lap, the best of each sector and the gap, and the best sectors added up. Only where the track has sectors |
 | **Line style** | The red part rises like a wave and comes down as it turns into the other colours (wave height setting) |
 

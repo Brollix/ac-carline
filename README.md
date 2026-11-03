@@ -110,13 +110,14 @@ On a dry road none of this applies.
 
 | Tab | What's in it |
 |---|---|
-| **Drive** | Show the line, style (Chevrons, Arrows, Blocks, Line), 3D domino option, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute** |
-| **Look** | In collapsible sections: the four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, the line (distance ahead, **Ready zone**, height, width, thickness, wave height), and the brake marker (size, and position against the line: side, up or down, forward or back) |
-| **Car** | Use the car's data, grip and braking multipliers, **Wet grip loss (slicks)**, corner and braking margins |
-| **Learning** | Learn on/off, aggressive learning; **Lap times** (ideal, your best, the gap, and a table of sector times with the best sectors added up); **Corners** table and reset; track map |
+| **Drive** | Show the line, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
+| **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
+| **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, aggressive learning, reset and the track map |
 | **About** | Version, author and Discord for feedback, diagnostics switch |
 
-**Margins:** 1.00 = on the limit. If it warns too late, lower the margin; too early, raise it.
+The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it.
+
+**Margins** (in Car tuning): 1.00 = on the limit. If it warns too late, lower the margin; too early, raise it.
 
 </details>
 

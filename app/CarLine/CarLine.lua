@@ -35,7 +35,6 @@ local S = ac.storage({
   colGo = rgb(0.05, 0.85, 0.00),     -- line colours: margin left
   colWarn = rgb(1.00, 0.85, 0.00),   -- braking zone coming
   colBrake = rgb(1.00, 0.04, 0.02),  -- brake now
-  useCar = true,      -- grip, braking and acceleration from the car's data
   gripMult = 1.00,    -- car data: lateral grip multiplier
   brakeMult = 1.00,   -- car data: braking multiplier
   calibrate = true,   -- car data: raise the model to the g-forces the car actually reaches
@@ -55,14 +54,13 @@ local S = ac.storage({
   waveH = 0.5,        -- line style: how high the red part rises (m, 0 = flat)
   brakeMark = true,   -- marker exactly at the brake point
   markCol = rgb(0.75, 0.30, 1.00),   -- its colour (violet)
-  markW = 4.0, markH = 0.6,          -- its width across the track and the height of its wall (m)
+  markW = 4.0,                       -- its diameter (m)
   markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
-  markShrink = true,                 -- it shrinks as the braking still needed gets smaller
+  markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   diag = false,       -- show diagnostics (sky, grip, water) in the Look tab
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
-  learn = true,       -- per-corner learning on
   aggressive = false, -- aggressive learning
   page = 1,
 })
@@ -254,7 +252,7 @@ end
 local model, modelErr = nil, nil
 local CAL = { lat = 1, brake = 1 }   -- learned from the g-forces the car reaches (per car)
 
-local function usingCar() return model ~= nil and S.useCar end
+local function usingCar() return model ~= nil end   -- grip, braking and acceleration always come from the car's data
 
 -- Max lateral acceleration (m/s^2) at a speed
 local function latAcc(v)
@@ -520,7 +518,7 @@ end
 
 -- Records the highest g-forces the car holds for a moment (kerbs, bumps and crashes filtered out)
 function trackCalibration(car, dt)
-  if not model or not S.useCar or not S.calibrate then return end
+  if not model or not S.calibrate then return end
   if field(ac.getSim(), 'isPaused') then return end
   local acc = field(car, 'acceleration')
   local wo = field(car, 'wheelsOutside')
@@ -1007,7 +1005,7 @@ local function evaluatePass(p)
 end
 
 local function trackLearning(car)
-  if not S.learn or #CORN == 0 then prevCi = ci return end
+  if #CORN == 0 then prevCi = ci return end
   -- finish line crossed: what was learned this lap is confirmed
   if prevCi and prevCi > N * 0.9 and ci < N * 0.1 and LRN.confirmAll() then
     applyGM()
@@ -1788,26 +1786,17 @@ local function updateNight()
   end
 end
 
--- One brake marker at track position p (a fractional point index) and relative size sc: a flat bar plus a
--- wall standing on its near edge, placed against the line with the side / up / forward settings
-local function drawMark(p, sc)
+-- One brake marker at track position p (a fractional point index): a circle lying on the road, placed against
+-- the line with the side / up / forward settings. alpha is its opacity: it fades as less braking is needed.
+local function drawMark(p, alpha)
   local j0 = math.floor(p)
   local j = idx(j0)
-  local f0 = (p - j0) * D[j] + S.markF
-  local hw, y0, sx = S.markW * sc / 2, S.markY, S.markX
-  placeAt(Q1, j, sx - hw, f0, y0)
-  placeAt(Q2, j, sx + hw, f0, y0)
-  placeAt(Q3, j, sx + hw, f0 + 0.8 * sc, y0)
-  placeAt(Q4, j, sx - hw, f0 + 0.8 * sc, y0)
-  render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
-  if S.markH > 0.02 then
-    local h = S.markH * sc
-    placeAt(Q1, j, sx - hw, f0, y0)
-    placeAt(Q2, j, sx + hw, f0, y0)
-    placeAt(Q3, j, sx + hw, f0, y0 + h)
-    placeAt(Q4, j, sx - hw, f0, y0 + h)
-    render.quad(Q1, Q2, Q3, Q4, PAL.mark, nil, true)
-  end
+  placeAt(Q1, j, S.markX, (p - j0) * D[j] + S.markF, S.markY + 0.02)
+  local up, c, m = PAL.up, PAL.markC, PAL.mark
+  if not up then up = vec3(0, 1, 0) PAL.up = up end
+  if not c then c = rgbm(m.r, m.g, m.b, 1) PAL.markC = c end
+  c.r, c.g, c.b, c.mult = m.r, m.g, m.b, alpha
+  render.circle(Q1, up, S.markW / 2, c, nil, true)
 end
 
 local function drawLine3D()
@@ -1945,14 +1934,14 @@ local function drawLine3D()
 
   -- Marker across the line at each brake point: a flat bar plus a wall standing on its near edge. Each one is
   -- remembered between frames and eased (lerp) toward where the brake point is now, so it glides along the line
-  -- instead of jumping from point to point, and its size eases toward how much braking is still needed
-  -- (a hard stop is full size, a lift is small): it shrinks as you slow down.
+  -- instead of jumping from point to point, and its opacity eases toward how much braking is still needed
+  -- (a hard stop is solid, a lift is faint): it fades as you slow down.
   if S.brakeMark and PAL.mark then
     local ke = 1 - math.exp(-frameDt * 12)
     local mk, new = PAL.mk or {}, {}
     for b = 1, nbp do
       local t = BP[b]
-      local want = S.markShrink and math.min(1, math.max(0.25, BPD[b] / 120)) or 1
+      local want = S.markShrink and math.min(1, math.max(0.12, BPD[b] / 120)) or 1
       local hit, hd
       for _, m in ipairs(mk) do
         if not m.used then
@@ -2314,6 +2303,22 @@ local function tabDrive()
     offY(4)
     toggle('domino', '3D domino (red blocks stand up)')
   end
+  -- the settings of the style you picked, right under the choice
+  do
+    local style = math.floor(S.style + 0.5)
+    offY(4)
+    local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
+    local lo, hi = 0.10, 2.00
+    if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
+    slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
+    if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
+    if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
+    if style == 4 then
+      slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
+      slider('gap', 'Spacing', 2, 12, '%.0f m')
+    end
+    slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
+  end
   toggle('brakeMark', 'Brake point marker')
   toggle('hideGameLine', "Turn off the game's ideal line")
   if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press Ctrl+I") end
@@ -2410,27 +2415,26 @@ local function sectorsTable()
   return true
 end
 
-local function tabLearning()
-  toggle('learn', 'Learn from my laps')
-  toggle('aggressive', 'Aggressive learning')
+local function tabLaps()
+  -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
+  -- more than something to match. Falls back to the reference line when the car's own line isn't there.
+  local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
+  ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
+  if bestLapMs > 0 then
+    local gap = bestLapMs / 1000 - ideal
+    ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
+    ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
+  else
+    hint('Your best lap shows up after you finish a lap.')
+  end
+  header('Sectors')
+  if not sectorsTable() then hint('This track has no sector times.') end
 
-  section('Lap times', true, function()
-    -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
-    -- more than something to match. Falls back to the reference line when the car's own line isn't there.
-    local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
-    ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
-    if bestLapMs > 0 then
-      local gap = bestLapMs / 1000 - ideal
-      ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
-      ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
-    else
-      hint('Your best lap shows up after you finish a lap.')
-    end
+  -- learning is automatic and always on: this is only to look at it
+  offY(6)
+  section('What it learned', false, function()
+    toggle('aggressive', 'Aggressive learning')
     offY(4)
-    if not sectorsTable() then hint('This track has no sector times.') end
-  end)
-
-  section('Corners', true, function()
     cornersTable()
     offY(6)
     if ui.button('Reset learning') then
@@ -2441,11 +2445,10 @@ local function tabLearning()
       saveLearning()
       setMsg('Learning reset for this car and track')
     end
-  end)
-
-  section('Track map', false, function()
-    local ok, e = pcall(drawMap, math.floor(availW()), 240)
-    if not ok then ui.text('Map unavailable: ' .. tostring(e)) end
+    section('Track map', false, function()
+      local ok, e = pcall(drawMap, math.floor(availW()), 240)
+      if not ok then ui.text('Map unavailable: ' .. tostring(e)) end
+    end)
   end)
 end
 
@@ -2478,21 +2481,12 @@ local function colors()
   end
 end
 
-local function tabCar()
-  header('Car')
-  if ui.checkbox('Use the data of this car', S.useCar) then
-    S.useCar = not S.useCar
-    if ready then recomputeAll() end
-  end
-  if S.useCar then
-    if model then
-      slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')
-      slider('brakeMult', 'Braking', 0.70, 1.30, 'x%.2f', 'profile')
-    else
-      ui.textColored('Car data not available, using manual values', C.orange)
-    end
-  end
-  if not usingCar() then
+local function tuning()
+  if model then
+    slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')
+    slider('brakeMult', 'Braking', 0.70, 1.30, 'x%.2f', 'profile')
+  else
+    ui.textColored('Car data not available, using manual values', C.orange)
     slider('gripG', 'Lateral grip', 0.8, 2.5, '%.2f g', 'profile')
     slider('brakeG', 'Braking', 0.8, 2.5, '%.2f g', 'profile')
     slider('aero', 'Downforce', 0.0, 2.0, '%.2fx', 'profile')
@@ -2515,31 +2509,18 @@ local function tabLook()
   section('Line', true, function()
     slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
     slider('warnShare', 'Ready zone', 10, 150, '%.0f%%')
-    slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
-    local style = math.floor(S.style + 0.5)
-    local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
-    local lo, hi = 0.10, 2.00
-    if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
-    slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
-    if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
-    if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
-    if style == 4 then
-      slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
-      slider('gap', 'Spacing', 2, 12, '%.0f m')
-    end
   end)
 
   section('Brake marker', false, function()
-    slider('markW', 'Width', 1.0, 10.0, '%.1f m')
-    slider('markH', 'Wall height', 0.0, 2.0, '%.2f m')
+    slider('markW', 'Size', 0.5, 10.0, '%.1f m')
     slider('markX', 'Side (+ right)', -10.0, 10.0, '%.1f m')
     slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
     slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
-    toggle('markShrink', 'Shrink as braking eases')
+    toggle('markShrink', 'Fade as braking eases')
     toggle('markPreview', 'Preview: show it on the line ahead of the car')
     if S.markPreview then slider('markPrev', 'Preview distance', 5.0, 60.0, '%.0f m') end
     if ui.button('Reset marker##mark') then
-      S.markX, S.markY, S.markF, S.markW, S.markH = 0, 0, 0, 4.0, 0.6
+      S.markX, S.markY, S.markF, S.markW = 0, 0, 0, 4.0
     end
   end)
 
@@ -2582,10 +2563,9 @@ local function tabAbout()
 end
 
 local TABS = {
-  { 'Drive', tabDrive },
+  { 'Drive', function() tabDrive() section('Car tuning', false, tuning) end },
   { 'Look', tabLook },
-  { 'Car', tabCar },
-  { 'Learning', tabLearning },
+  { 'Laps', tabLaps },
   { 'About', tabAbout },
 }
 
