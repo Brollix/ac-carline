@@ -60,7 +60,6 @@ local S = ac.storage({
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   fallSpeed = 10,     -- rise/fall animation speed
-  aggressive = false, -- aggressive learning
   page = 1,
 })
 
@@ -866,7 +865,7 @@ function LRN.settle(c)
   if pd.w >= 1 then c.pend = nil end
 end
 
-function LRN.gain(r) return math.max(r * r * 1.01 - 1, S.aggressive and 0.015 or 0.005) end
+function LRN.gain(r) return math.max(r * r * 1.01 - 1, 0.005) end
 
 -- Starts (or restarts) the provisional update of corner c from what pass p has shown. True if it changed.
 function LRN.provisional(c, p)
@@ -952,13 +951,12 @@ local function evaluatePass(p)
   local timed = p.timing and p.t > 0.3
   if timed then recordTime(c, p.t, not (p.off or p.spin)) end
   local target = VT[c.m]
-  local aggr = S.aggressive
   local before = brakeShift(c)
   c.passes = c.passes + 1
   if p.off or p.spin then
     local pd = c.pend
     if pd and pd.pass == p then c.mult, c.bmult, c.pend = pd.m0, pd.b0, nil end   -- take back the provisional
-    c.mult = math.max(0.70, c.mult * (1 - (aggr and 0.08 or 0.04)))
+    c.mult = math.max(0.70, c.mult * (1 - 0.04))
     c.last = p.spin and 'spin' or 'off track'
   else
     c.clean = c.clean + 1
@@ -980,7 +978,7 @@ local function evaluatePass(p)
       -- (+1%) and the line is updated at the next point, not lap by lap
       local r = p.minV / target
       if r >= 0.97 then
-        c.mult = math.min(1.50, c.mult * (1 + (aggr and 0.01 or 0.003)))
+        c.mult = math.min(1.50, c.mult * (1 + 0.003))
         c.last = 'at limit'
       else
         c.last = 'clean'
@@ -2437,8 +2435,6 @@ local function tabLaps()
   -- learning is automatic and always on: this is only to look at it
   offY(6)
   section('What it learned', false, function()
-    toggle('aggressive', 'Aggressive learning')
-    offY(4)
     cornersTable()
     offY(6)
     if ui.button('Reset learning') then
