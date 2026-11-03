@@ -8,7 +8,8 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 | Area | Change |
 |---|---|
-| **Gear to drop to** | The brake marker shows, as a number in its centre, the gear to be in for the corner it leads to: the one that pulls hardest at the corner's slowest speed without hitting the limiter, from the car's gears, torque curve and tyre radius. A switch in Look turns it off. `carline.log` lists the gear the model picks at 50 to 250 km/h |
+| **Gear to drop to** | The brake marker shows, as a number in its centre, the gear to be in for the corner it leads to: the highest one that keeps the engine in its power band (from 85% of peak power up to just under the limiter), from the car's gears, torque curve and tyre radius. A switch in Look turns it off. `carline.log` lists the gear the model picks at 50 to 250 km/h |
+| **Wet line** | Puddles gather at the sides, so with water on the road the line keeps more room from the track edges (up to 1 m extra per side with the road fully wet, setting **Wet: room from the edges** in Car tuning). The line is computed again when the water level changes by a step (at most once every 20 s) and saved per level; dry roads are untouched |
 
 ---
 

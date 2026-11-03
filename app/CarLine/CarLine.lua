@@ -25,6 +25,7 @@ local S = ac.storage({
   style = 4,          -- 1 = blocks, 2 = arrows, 3 = solid line, 4 = chevrons
   optimal = true,     -- draw the fastest line for this car (computed) instead of the track's AI line
   edge = 0.2,         -- optimal line: room kept between the tyres and the track edge (m)
+  wetEdge = 1.0,      -- extra room kept from the edges with the road fully wet: puddles gather there (m)
   warnShare = 50,     -- yellow to orange warning before each brake point (red), % of the braking distance
   -- shape of each style, in metres (stand = height of a red block standing up)
   blkW = 0.55, blkL = 0.55, blkStand = 0.55,                 -- blocks
@@ -1218,7 +1219,22 @@ end
 
 -- Track edges. CSP gives the room to the left and right of the AI line; which of those is our "+sideways"
 -- direction is found from the corners: at an apex the AI line runs close to the inside edge.
+-- Water on the road in steps of 0.25 (with some hysteresis so it doesn't flap on a boundary), and the file key
+-- for the line computed with it: puddles gather at the sides, so the wetter it is the more room the line keeps
+-- from the track edges.
+function PAL.wetStep()
+  local x = math.min(1, math.max(0, modelInputs and modelInputs.water or 0)) * 4
+  if PAL.wetCur and math.abs(x - PAL.wetCur[1]) < 0.7 then return PAL.wetCur[1] end
+  return math.floor(x + 0.5)
+end
+function PAL.wetKey(step)
+  if step <= 0 then return '' end
+  return string.format('_w%d_%d', step, math.floor(S.wetEdge * 4 + 0.5))
+end
+
 function readSides()
+  local wetStep = PAL.wetStep()
+  PAL.wetCur = { wetStep, PAL.wetKey(wetStep) }
   local raw, sumW = {}, {}
   for i = 1, N do
     local ok, s = pcall(ac.getTrackAISplineSides, (i - 1) / N)
@@ -1251,7 +1267,7 @@ function readSides()
   Log.write('info', string.format('track %s: %d points, edges found, left edge on the %s side (votes %d)',
     baseKey, N, leftIsPlus and '+' or '-', votes))
 
-  local half = (model and model.info.halfWidth or 1.0) + S.edge
+  local half = (model and model.info.halfWidth or 1.0) + S.edge + S.wetEdge * wetStep / 4
   for i = 1, N do
     local l = math.min(15, math.max(0, raw[i][1]))
     local r = math.min(15, math.max(0, raw[i][2]))
@@ -1334,7 +1350,7 @@ end
 ---------------------------------------------------------------------------
 
 local OPT_BUDGET = 0.004       -- main-thread fallback (no background workers): seconds per frame
-local function linePath() return dataFolder() .. '/line_' .. baseKey .. '.txt' end
+local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.wetCur and PAL.wetCur[2]) or '') .. '.txt' end
 
 local function saveLine(n, stage)
   local t = {}
@@ -1485,6 +1501,22 @@ local function colorIndex(ratio)
   return math.floor(t * PAL_STEPS + 0.5)
 end
 
+-- The water level changed by a step (or the wet edge setting did): the room from the edges changes, so the line is
+-- loaded or computed again for it. At most once every 20 s.
+function PAL.rewet()
+  if not ready or not S.optimal or not PAL.wetCur then return end
+  local now = os.clock()
+  local step = PAL.wetStep()
+  if PAL.wetKey(step) == PAL.wetCur[2] or now - (PAL.wetAt or -99) < 20 then return end
+  PAL.wetAt = now
+  Log.write('info', string.format('water level changed: line for step %d of 4 (%.1f m extra from the edges)', step, S.wetEdge * step / 4))
+  opt.run, opt.running, opt.co = (opt.run or 0) + 1, false, nil      -- drop any tuning in progress: it was for the old limits
+  readSides()
+  opt.line, opt.stage = loadLine()
+  finishTrack(opt.line)
+  if not opt.line or opt.stage ~= 'refined' then startOptimizer() else opt.status = 'loaded' end
+end
+
 -- Live wet grip: the water reported by the game is one global number, so on top of the predicted loss the
 -- car itself is watched. If a tyre is well past its grip peak (or the car points away from where it goes)
 -- for a moment on a wet road, the live grip multiplier drops 5% (once per slide, down to 0.6), the
@@ -1602,6 +1634,7 @@ local function update(dt)
     if v > vTopSeen then vTopSeen = v end
     trackCalibration(car, frameDt)
     pcall(PAL.trackSlip, car, frameDt)
+    pcall(PAL.rewet)
     local now = os.clock()
     if now - modelCheckTime > 1 then
       modelCheckTime = now
@@ -2528,6 +2561,7 @@ local function tuning()
     slider('aero', 'Downforce', 0.0, 2.0, '%.2fx', 'profile')
   end
   slider('wetLoss', 'Wet grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
+  slider('wetEdge', 'Wet: room from the edges', 0.0, 3.0, '%.1f m')
   slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
   slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
   hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')

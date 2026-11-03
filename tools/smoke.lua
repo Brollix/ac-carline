@@ -60,7 +60,7 @@ local car = {
 local function splits(a, b, c) return setmetatable({ [0] = a, b, c }, { __len = function() return 3 end }) end
 car.currentSplits, car.lastSplits, car.bestSplits = splits(21000, 0, 0), splits(21400, 30100, 18200), splits(21000, 29800, 18100)
 car.previousLapTimeMs = 69700
-local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, lapSplits = { [0] = 0, 0.33, 0.66 } }
+local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, rainWater = tonumber(os.getenv and os.getenv("CARLINE_WET") or "0") or 0, lapSplits = { [0] = 0, 0.33, 0.66 } }
 local storage = nil
 
 _G.ac = {
