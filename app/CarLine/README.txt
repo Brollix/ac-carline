@@ -31,7 +31,7 @@ REQUIREMENTS
 
 INSTALL
 1. Copy this folder to assettocorsa\apps\lua\CarLine.
-2. The game's ideal line is turned off by the app (if not, Ctrl+I).
+2. The game's ideal line is turned off by the app (if not, press its key: I by default).
 3. On track: apps bar (right edge) -> "CarLine" and optionally "CarLine HUD".
 
 READING THE LINE

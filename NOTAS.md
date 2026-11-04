@@ -40,7 +40,7 @@ App Lua de CSP para Assetto Corsa: racing line calculada con los datos del auto.
 ## Probar en el juego
 
 1. `install.bat` (con el juego cerrado).
-2. En pista: barra de apps → CarLine (y CarLine HUD si se quiere). Apagar la línea ideal del juego con Ctrl+I.
+2. En pista: barra de apps → CarLine (y CarLine HUD si se quiere). La app apaga sola la línea ideal del juego (comando `IDEAL_LINE`, el de `cfg\controls.ini`, tecla I por defecto); si queda prendida, apretar la tecla.
 3. Pestaña Settings → "Car data": muestra lo que leyó del auto. Si dice "Car data not available", anotar el mensaje.
 
 ## Pendiente / ideas

@@ -1726,23 +1726,23 @@ local function hotkey()
   hotWas = now and true or false
 end
 
--- The game's own ideal line draws over ours. If it is on, press the same command as Ctrl+I, one candidate
--- name at a time (the name isn't documented) until it goes off; at most once every 2 s, and if nothing works
--- the window tells you to press Ctrl+I yourself.
-local IDEAL_CMDS = { 'IDEAL_LINE', 'idealLine', 'Ideal Line', 'ideal line' }
-local idealTry, idealAt = 0, -10
+-- The game's own ideal line draws over ours. Its command is IDEAL_LINE: the one the key binding in
+-- cfg\controls.ini [IDEAL_LINE] runs (I by default). Sent at most once every 2 s, 3 times per time it shows;
+-- if that doesn't turn it off the window tells you to press the key yourself. The log says what happened.
+local IDEAL_CMD = 'IDEAL_LINE'
+local idealTries, idealAt = 0, -10
 local function idealOff()
   if not S.hideGameLine then PAL.idealOn = false return end
   local okU, ui0 = pcall(ac.getUI)
   local shown = okU and ui0 and ui0.idealLineShown
   PAL.idealOn = shown and true or false
-  if not shown then idealTry = 0 return end
+  if not shown then idealTries = 0 return end
   local now = os.clock()
-  if now - idealAt < 2 or idealTry >= #IDEAL_CMDS then return end
+  if now - idealAt < 2 or idealTries >= 3 then return end
   idealAt = now
-  idealTry = idealTry + 1
-  local okC, res = pcall(ac.trySimKeyPressCommand, IDEAL_CMDS[idealTry])
-  Log.write('info', string.format("game ideal line is on: tried command '%s' -> %s", IDEAL_CMDS[idealTry], tostring(okC and res)))
+  idealTries = idealTries + 1
+  local okC, res = pcall(ac.trySimKeyPressCommand, IDEAL_CMD)
+  Log.write('info', string.format("game ideal line is on: sent '%s' -> %s", IDEAL_CMD, tostring(okC and res)))
 end
 
 function script.update(dt)
@@ -2396,7 +2396,7 @@ local function tabDrive()
   end
   toggle('brakeMark', 'Brake point marker')
   toggle('hideGameLine', "Turn off the game's ideal line")
-  if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press Ctrl+I") end
+  if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press I") end
   offY(4)
   if ui.checkbox('Fastest line for this car', S.optimal) then
     S.optimal = not S.optimal
