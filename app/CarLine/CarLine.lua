@@ -1627,7 +1627,11 @@ local function update(dt)
       if gas > 0.95 and brk < 0.05 and v > 5 then
         local b = math.floor(v * 3.6 / 10)
         local cur = ACCL[b] or 0
-        if accSmooth > cur then ACCL[b] = cur + (accSmooth - cur) * 0.05 end
+        -- moves both ways, so one lucky run (slipstream, a downhill) can't stick for good. And never more than
+        -- 15% over what the car's own data says, so a bad run can't push it far off.
+        local nxt = cur + (accSmooth - cur) * 0.05
+        if usingCar() then nxt = math.min(nxt, model.accel(v) * 1.15) end
+        ACCL[b] = nxt
       end
     end
     vPrevAcc = v
