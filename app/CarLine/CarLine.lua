@@ -61,6 +61,7 @@ local S = ac.storage({
   markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
+  soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
   fallSpeed = 10,     -- rise/fall animation speed
   page = 1,
 })
@@ -963,7 +964,9 @@ local function evaluatePass(p)
   local target = VT[c.m]
   local before = brakeShift(c)
   c.passes = c.passes + 1
-  if p.off or p.spin then
+  if p.traffic then
+    c.last = 'traffic'   -- other cars on track: this pass doesn't change the speed; the lateral line still learns
+  elseif p.off or p.spin then
     local pd = c.pend
     if pd and pd.pass == p then c.mult, c.bmult, c.pend = pd.m0, pd.b0, nil end   -- take back the provisional
     c.mult = math.max(0.70, c.mult * (1 - 0.04))
@@ -1011,6 +1014,26 @@ local function evaluatePass(p)
   setMsg(lineMsg or msg)
 end
 
+-- Other cars on track (not in the pits), counted at most twice a second. With soloOnly on, a pass with traffic
+-- doesn't change the speed: traffic and slipstreams make it look faster than the car really is. The lateral line still learns.
+function PAL.othersOnTrack()
+  local now = os.clock()
+  if PAL.trafficAt and now - PAL.trafficAt < 0.5 then return PAL.trafficN or 0 end
+  PAL.trafficAt = now
+  local okS, sim = pcall(ac.getSim)
+  local cars = okS and sim and field(sim, 'carsCount') or 0
+  if type(cars) ~= 'number' then cars = 0 end
+  local n = 0
+  for i = 1, cars - 1 do
+    local okC, oc = pcall(ac.getCar, i)
+    if okC and oc and field(oc, 'isConnected') ~= false and not (field(oc, 'isInPitlane') or field(oc, 'isInPit')) then
+      n = n + 1
+    end
+  end
+  PAL.trafficN = n
+  return n
+end
+
 local function trackLearning(car)
   if #CORN == 0 then prevCi = ci return end
   -- finish line crossed: what was learned this lap is confirmed
@@ -1055,13 +1078,15 @@ local function trackLearning(car)
       timing = false, t = 0, rec = {}, vrec = {}, maxDev = 0 }
   end
   if pass then
+    -- a car on track during this pass (it can appear mid-corner): no speed learning from it, the lateral line still learns
+    if S.soloOnly and PAL.othersOnTrack() > 0 then pass.traffic = true end
     -- speed at every point of the zone (for the braking factor), and the apex: the provisional update
     local ka = fwdSteps(pass.c.m, ci)
     if ka > N / 2 then ka = ka - N end
     pass.vrec[ka] = v
     if ka >= 0 and not pass.apex then
       pass.apex = true
-      if pass.valid and not (pass.off or pass.spin) and pass.minV < 1e8 then
+      if pass.valid and not pass.traffic and not (pass.off or pass.spin) and pass.minV < 1e8 then
         local changed = LRN.provisional(pass.c, pass)
         local adv = #LRN.splits() == 0 and LRN.advance(pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
@@ -2397,6 +2422,8 @@ local function tabDrive()
   toggle('brakeMark', 'Brake point marker')
   toggle('hideGameLine', "Turn off the game's ideal line")
   if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press I") end
+  toggle('soloOnly', 'Learn speed only when alone on track')
+  if S.soloOnly and (PAL.trafficN or 0) > 0 then hint('Other cars on track: not learning speed right now') end
   offY(4)
   if ui.checkbox('Fastest line for this car', S.optimal) then
     S.optimal = not S.optimal
