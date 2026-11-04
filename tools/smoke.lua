@@ -60,7 +60,9 @@ local car = {
 local function splits(a, b, c) return setmetatable({ [0] = a, b, c }, { __len = function() return 3 end }) end
 car.currentSplits, car.lastSplits, car.bestSplits = splits(21000, 0, 0), splits(21400, 30100, 18200), splits(21000, 29800, 18100)
 car.previousLapTimeMs = 69700
-local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, rainWater = tonumber(os.getenv and os.getenv("CARLINE_WET") or "0") or 0, lapSplits = { [0] = 0, 0.33, 0.66 } }
+-- CARLINE_CARS=2 puts another car on track (getCar answers with the same table for any index): speed must not learn
+local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, rainWater = tonumber(os.getenv and os.getenv("CARLINE_WET") or "0") or 0, lapSplits = { [0] = 0, 0.33, 0.66 },
+  carsCount = tonumber(os.getenv and os.getenv("CARLINE_CARS") or "1") or 1 }
 local storage = nil
 
 _G.ac = {
@@ -96,12 +98,17 @@ _G.ui = setmetatable({
 }, { __index = function() return stub end })
 _G.io = { save = function(path, text) if tostring(path):find('line_') then _G.__savedLine = text end
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
+  if tostring(path):find('probe.log') then _G.__probeLog = text end
   return true end, load = function() return nil end, open = function() return nil end }
 _G.script = {}
 _G.__dirname = '.'
 _G.__carlineBudget = 1e9    -- optimizer runs to the end in one frame
 local modules = {}
+-- CSP's surface raycast, for the surface probe (CARLINE_PROBE=1): asphalt everywhere
+local fakeSurfaces = { raycastDetailed = function()
+  return { surface = { key = 'ASPH-SMOKE', grip = 0.97, dirtAdditive = 0, isValid = true }, distance = 1 } end }
 _G.require = function(name)
+  if name == 'shared/sim/surfaces' then return fakeSurfaces end
   modules[name] = modules[name] or dofile(__appDir .. '/' .. name .. '.lua')
   return modules[name]
 end
@@ -109,6 +116,7 @@ end
 if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').STEPS = {} end
 
 dofile(__appDir .. '/CarLine.lua')
+if os.getenv and os.getenv('CARLINE_PROBE') == '1' then storage.probe = true end
 
 -- drive: speed follows 97% of whatever the line allows, so it brakes and accelerates like a driver would
 local dt = 0.1
@@ -132,6 +140,7 @@ for f = 1, 1500 do
   car.speedKmh = v * 3.6
   frame()
   if f % 300 == 0 then windowMain(dt); windowHud(dt) end
+  if f == 900 and os.getenv and os.getenv('CARLINE_WET_LATER') then sim.rainWater = tonumber(os.getenv('CARLINE_WET_LATER')) or 0 end   -- the water level changes mid-run
   if f == 750 then car.compoundIndex = 1 end   -- tyre change mid-run
   vMin, vMax = math.min(vMin, v), math.max(vMax, v)
   -- crude driver: accelerate 0.6 g, brake 1.2 g when the HUD says brake
@@ -181,6 +190,10 @@ if __savedLine then
   local parts = {}
   for m = 0, 1000, 40 do parts[#parts + 1] = string.format('%d:%.1f', m, -at(m)) end
   print('    offsets toward +z (inside of every corner), every 40 m: ' .. table.concat(parts, ' '))
+end
+
+if __probeLog then
+  print('    probe.log written: ' .. select(2, __probeLog:gsub('\n', '\n')) .. ' lines, a sample: ' .. (__probeLog:match('\n([^\n]+)') or ''):sub(1, 150))
 end
 
 -- the app logs its errors instead of crashing: show them, so a "passing" run can't hide one
