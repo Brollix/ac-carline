@@ -62,6 +62,7 @@ local S = ac.storage({
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
+  probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)
   fallSpeed = 10,     -- rise/fall animation speed
   page = 1,
 })
@@ -1242,6 +1243,45 @@ local function sampleTrack()
   end
 end
 
+-- Surface probe (Diagnostics tab). Every 30 m of track, casts rays down across the track and writes the physics
+-- surface at each sideways offset (key, grip/dirt, '!' = not valid track) plus the rain numbers to probe.log.
+-- Drive the same stretch dry and wet and compare: it shows whether the surface data differs where puddles gather
+-- (it may not: water is a global number).
+function PAL.surfaceProbe(car)
+  if v < 10 or not PA[ci] then return end
+  if PAL.probeAt and fwdSteps(PAL.probeAt, ci) < 15 then return end
+  PAL.probeAt = ci
+  if PAL.probeLib == nil then
+    local okL, lib = pcall(require, 'shared/sim/surfaces')
+    PAL.probeLib = okL and lib or false
+  end
+  local lib = PAL.probeLib
+  if not lib then return end
+  local down = vec3(0, -1, 0)
+  local base, sx, sz = PA[ci], SAXA[ci], SAZA[ci]
+  local parts = {}
+  for k = -8, 8 do
+    local o = k * 1.5
+    local okR, hit = pcall(lib.raycastDetailed, base + vec3(sx * o, 2, sz * o), down, 6, false, false, nil)
+    local s = okR and hit and hit.surface
+    parts[#parts + 1] = s and string.format('%+.1f %s %.2f/%.2f%s', o, tostring(s.key):sub(1, 12), s.grip or 0,
+      s.dirtAdditive or 0, s.isValid and '' or '!') or string.format('%+.1f -', o)
+  end
+  local okS, sim = pcall(ac.getSim)
+  local function f(k) local x = okS and sim and field(sim, k) return type(x) == 'number' and x or -1 end
+  local lines = PAL.probeLines
+  if not lines then lines = {} PAL.probeLines = lines end
+  lines[#lines + 1] = string.format('%s #%d water %.2f wetness %.2f rain %.2f grip %.3f | %s', os.date('%H:%M:%S'), ci,
+    f('rainWater'), f('rainWetness'), f('rainIntensity'), f('roadGrip'), table.concat(parts, ' | '))
+  while #lines > 600 do table.remove(lines, 1) end
+  local now = os.clock()
+  if now - (PAL.probeSave or -99) > 10 then
+    PAL.probeSave = now
+    pcall(io.save, dataFolder() .. '/probe.log',
+      'track ' .. tostring(baseKey) .. '  car ' .. tostring(carId) .. '\n' .. table.concat(lines, '\n') .. '\n')
+  end
+end
+
 -- Track edges. CSP gives the room to the left and right of the AI line; which of those is our "+sideways"
 -- direction is found from the corners: at an apex the AI line runs close to the inside edge.
 -- Water on the road in steps of 0.25 (with some hysteresis so it doesn't flap on a boundary), and the file key
@@ -1665,6 +1705,7 @@ local function update(dt)
     trackCalibration(car, frameDt)
     pcall(PAL.trackSlip, car, frameDt)
     pcall(PAL.rewet)
+    if S.probe then pcall(PAL.surfaceProbe, car) end
     local now = os.clock()
     if now - modelCheckTime > 1 then
       modelCheckTime = now
@@ -2609,6 +2650,8 @@ local function diagnostics()
   hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
     num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
   hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+  toggle('probe', 'Log surface probe to probe.log')
+  if S.probe then hint(string.format('probe: %d samples (every 30 m, saved every 10 s)', PAL.probeLines and #PAL.probeLines or 0)) end
 end
 
 local function tabLook()
