@@ -25,7 +25,7 @@ local S = ac.storage({
   style = 4,          -- 1 = blocks, 2 = arrows, 3 = solid line, 4 = chevrons
   optimal = true,     -- draw the fastest line for this car (computed) instead of the track's AI line
   edge = 0.2,         -- optimal line: room kept between the tyres and the track edge (m)
-  wetEdge = 1.0,      -- extra room kept from the edges with the road fully wet: puddles gather there (m)
+  wetEdge = 2.0,      -- water band at the edges with the road fully wet, on top of the car's half width: puddles gather there (m)
   warnShare = 50,     -- yellow to orange warning before each brake point (red), % of the braking distance
   -- shape of each style, in metres (stand = height of a red block standing up)
   blkW = 0.55, blkL = 0.55, blkStand = 0.55,                 -- blocks
@@ -1534,7 +1534,8 @@ function PAL.rewet()
   local step = PAL.wetStep()
   if PAL.wetKey(step) == PAL.wetCur[2] or now - (PAL.wetAt or -99) < 20 then return end
   PAL.wetAt = now
-  Log.write('info', string.format('water level changed: line for step %d of 4 (%.1f m extra from the edges)', step, S.wetEdge * step / 4))
+  Log.write('info', string.format('water level changed: line for step %d of 4 (car half width %.2f m + water band %.1f m + edge %.1f m)',
+    step, model and model.info.halfWidth or 1.0, S.wetEdge * step / 4, S.edge))
   opt.run, opt.running, opt.co = (opt.run or 0) + 1, false, nil      -- drop any tuning in progress: it was for the old limits
   readSides()
   opt.line, opt.stage = loadLine()
@@ -2592,7 +2593,7 @@ local function tuning()
     slider('aero', 'Downforce', 0.0, 2.0, '%.2fx', 'profile')
   end
   slider('wetLoss', 'Wet grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
-  slider('wetEdge', 'Wet: room from the edges', 0.0, 3.0, '%.1f m')
+  slider('wetEdge', 'Wet: water band at the edges', 0.0, 4.0, '%.1f m')
   slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
   slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
   hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
