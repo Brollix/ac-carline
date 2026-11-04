@@ -967,6 +967,7 @@ local function evaluatePass(p)
   c.passes = c.passes + 1
   if p.traffic then
     c.last = 'traffic'   -- other cars on track: this pass doesn't change the speed; the lateral line still learns
+    if not (p.off or p.spin) then c.clean = c.clean + 1 end   -- it still was a clean pass
   elseif p.off or p.spin then
     local pd = c.pend
     if pd and pd.pass == p then c.mult, c.bmult, c.pend = pd.m0, pd.b0, nil end   -- take back the provisional
