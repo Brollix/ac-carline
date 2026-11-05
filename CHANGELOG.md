@@ -9,6 +9,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Area | Change |
 |---|---|
 | **Wet line** | Measured on the road: with water, the tyres slip 2 to 3 times more within about 0.75 m of the track edge, and the same lap in the dry shows nothing of the sort. The line now keeps a distance between the tyres and the edge that goes from the dry one (0.2 m) to the new **Wet: distance from the edges** (0.9 m by default, in Car tuning) with the road fully wet, following the water level. It replaces **Wet: room from the edges**, which added up to 1 m on top and left the line farther away than needed. The wet lines saved before are not used and are computed again |
+| **Diagnostics** | A wet edge test (switch in the closed **Diagnostics** section, off by default) writes how much the tyres slip by distance to the edge and by lateral g to `wetedge_c<distance>_<time>.log`, to repeat the measurement with another car or track |
 
 ---
 

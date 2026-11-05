@@ -100,6 +100,7 @@ _G.ui = setmetatable({
 _G.io = { save = function(path, text) if tostring(path):find('line_') then _G.__savedLine = text end
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
   if tostring(path):find('probe.log') then _G.__probeLog = text end
+  if tostring(path):find('wetedge_') then _G.__edgeLog = text end
   return true end, load = function() return nil end, open = function() return nil end }
 _G.script = {}
 _G.__dirname = '.'
@@ -118,6 +119,13 @@ if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').
 
 dofile(__appDir .. '/CarLine.lua')
 if os.getenv and os.getenv('CARLINE_PROBE') == '1' then storage.probe = true end
+-- CARLINE_EDGE=1 turns on the wet edge test (use it with CARLINE_WET=<water>); the fake tyres slip more near the edge
+if os.getenv and os.getenv('CARLINE_EDGE') == '1' then
+  storage.edgeLog = true
+  car.lapCount = 0
+  car.wheels = setmetatable({}, { __index = function()
+    return { ndSlip = 0.6 + math.abs((car.position.z or 0)) * 0.02 } end })
+end
 if os.getenv and os.getenv('CARLINE_MARKS') then storage.markCount = tonumber(os.getenv('CARLINE_MARKS')) or 1 end
 
 -- drive: speed follows 97% of whatever the line allows, so it brakes and accelerates like a driver would
@@ -139,7 +147,7 @@ local v = 30
 for f = 1, 1500 do
   -- speed the line would allow just ahead
   car.splinePosition = (car.splinePosition + v * dt / TRACK_LEN) % 1
-  if car.splinePosition < last then laps = laps + 1 end
+  if car.splinePosition < last then laps = laps + 1 if car.lapCount then car.lapCount = car.lapCount + 1 end end
   last = car.splinePosition
   car.position = pointAt(car.splinePosition)
   car.speedKmh = v * 3.6
@@ -201,6 +209,12 @@ end
 
 if __probeLog then
   print('    probe.log written: ' .. select(2, __probeLog:gsub('\n', '\n')) .. ' lines, a sample: ' .. (__probeLog:match('\n([^\n]+)') or ''):sub(1, 150))
+end
+
+if os.getenv and os.getenv('CARLINE_EDGE') == '1' then
+  if not __edgeLog then error('wet edge test: no wetedge_*.log was written') end
+  print('    wetedge log:')
+  for l in __edgeLog:gmatch('[^\n]+') do print('      ' .. l:sub(1, 140)) end
 end
 
 -- the app logs its errors instead of crashing: show them, so a "passing" run can't hide one

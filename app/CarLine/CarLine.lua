@@ -65,6 +65,7 @@ local S = ac.storage({
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
   probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)
+  edgeLog = false,    -- wet edge test: log tyre slip by distance to the track edge to wetedge_*.log (Diagnostics)
   fallSpeed = 10,     -- rise/fall animation speed
   page = 1,
 })
@@ -1298,6 +1299,110 @@ function PAL.surfaceProbe(car)
   end
 end
 
+-- Wet edge test (Diagnostics). The game's surface data doesn't show puddles (see probe.log), so this measures
+-- whether the car really slips more near the track edge on a wet road. Every frame on a wet (or dry, as the
+-- control) road, in a corner (0.4 g or more, not braking), it adds the time, the worst tyre slip (ndSlip) and
+-- the lateral g held, into a bin by distance between the tyres and the nearest track edge and by lateral g.
+-- Comparing the same lateral g at different distances says if the edge is slippery. The file is named after
+-- the "wet distance from the edges" setting, so runs at different settings don't overwrite each other.
+PAL.EDGE_CUTS = { 0.25, 0.75, 1.5, 2.5 }
+PAL.EDGE_NAMES = { '<0.25', '0.25-0.75', '0.75-1.5', '1.5-2.5', '>2.5' }
+PAL.LOAD_CUTS = { 0.4, 0.8, 1.2 }
+PAL.LOAD_NAMES = { '<0.4g', '0.4-0.8g', '0.8-1.2g', '>1.2g' }
+
+function PAL.cutBin(x, cuts)
+  local b = 1
+  for i = 1, #cuts do if x >= cuts[i] then b = i + 1 end end
+  return b
+end
+
+function PAL.edgeFlush(E)
+  if not E or E.sec <= 0 then return end
+  local rows = {}
+  for _, b in pairs(E.bins) do rows[#rows + 1] = b end
+  table.sort(rows, function(a, b)
+    if a.cond ~= b.cond then return a.cond > b.cond end      -- wet first
+    if a.lb ~= b.lb then return a.lb < b.lb end
+    return a.cb < b.cb
+  end)
+  local out = {
+    string.format('wet edge test  track %s  car %s  wet distance from the edges %.2f m (wetClear), edge %.2f m, wet tyre %s, grip used %s',
+      tostring(baseKey), tostring(carId), E.setting, S.edge, tostring(model and model.info.wetTyre),
+      model and model.info.gripUsed and string.format('%.3f', model.info.gripUsed) or 'n/a'),
+    'clear = metres between the outer tyre and the nearest track edge. slip = share of the time the worst tyre had',
+    'ndSlip above 1.2. nd = its average. vs model = lateral g held over the model prediction (1.00 = as predicted).',
+    'Compare the same load band across clearances: if the edge is slippery, slip and nd go up as clear goes down.',
+    '',
+  }
+  for _, b in ipairs(rows) do
+    out[#out + 1] = string.format('%-3s load %-9s clear %-9s m  %6.1f s  slip %3.0f%%  nd %.2f  lat %.2f g  vs model %.2f',
+      b.cond, PAL.LOAD_NAMES[b.lb], PAL.EDGE_NAMES[b.cb], b.t, 100 * b.slip / b.t, b.nd / b.t, b.lat / b.t, b.ratio / b.t)
+  end
+  out[#out + 1] = ''
+  for _, l in ipairs(E.laps) do out[#out + 1] = l end
+  pcall(io.save, dataFolder() .. '/wetedge_c' .. string.format('%03d', math.floor(E.setting * 100 + 0.5)) .. '_' .. E.start .. '.log',
+    table.concat(out, '\n') .. '\n')
+end
+
+function PAL.edgeTelemetry(car, dt)
+  if not (opt.hasSides and PAL.edgeP and PA[ci] and model) then return end
+  if dt <= 0 or dt > 0.5 or field(ac.getSim(), 'isPaused') then return end
+  local E = PAL.edgeT
+  if E and E.setting ~= S.wetClear then PAL.edgeFlush(E) E = nil end     -- another setting: another file
+  if not E then
+    E = { setting = S.wetClear, start = os.date('%H%M%S'), bins = {}, laps = {}, lat = 0, sec = 0, wetSec = 0,
+      lapSec = 0, lapSlip = 0, lapWater = 0, save = os.clock() }
+    PAL.edgeT = E
+  end
+  local water = modelInputs and modelInputs.water or 0
+
+  -- one line per lap
+  local lc = field(car, 'lapCount')
+  if type(lc) == 'number' then
+    if E.lapCount and lc ~= E.lapCount then
+      local ms = field(car, 'previousLapTimeMs')
+      E.laps[#E.laps + 1] = string.format('lap %d  time %s  cornering %.0f s  slip %.0f%%  water %.2f', E.lapCount,
+        type(ms) == 'number' and ms > 0 and string.format('%d:%06.3f', math.floor(ms / 60000), (ms % 60000) / 1000) or 'n/a',
+        E.lapSec, E.lapSec > 0 and 100 * E.lapSlip / E.lapSec or 0, water)
+      E.lapSec, E.lapSlip = 0, 0
+    end
+    E.lapCount = lc
+  end
+
+  local acc, pos = field(car, 'acceleration'), field(car, 'position')
+  local wo = field(car, 'wheelsOutside')
+  if not acc or not pos or v < 12 or (type(wo) == 'number' and wo > 0) then E.lat = 0 return end
+  E.lat = E.lat + (math.abs(acc.x) * G - E.lat) * math.min(1, dt / 0.35)
+  local cond = water >= 0.3 and 'wet' or (water < 0.05 and 'dry' or nil)
+  if not cond or (field(car, 'brake') or 0) > 0.3 then return end
+  local latG = E.lat / G
+  if latG < PAL.LOAD_CUTS[1] then return end
+
+  local o = (pos.x - PA[ci].x) * SAXA[ci] + (pos.z - PA[ci].z) * SAZA[ci]
+  local clear = math.min(PAL.edgeP[ci] - o, PAL.edgeM[ci] + o) - (model.info.halfWidth or 1.0)
+  local nd = 0
+  local whs = car.wheels
+  if whs then
+    for i = 0, 3 do
+      local x = whs[i] and whs[i].ndSlip
+      if type(x) == 'number' and x > nd then nd = x end
+    end
+  end
+  local pred = latAcc(v)
+  local cb, lb = PAL.cutBin(clear, PAL.EDGE_CUTS), PAL.cutBin(latG, PAL.LOAD_CUTS)
+  local key = cond .. cb .. lb
+  local b = E.bins[key]
+  if not b then b = { cond = cond, cb = cb, lb = lb, t = 0, nd = 0, slip = 0, lat = 0, ratio = 0 } E.bins[key] = b end
+  local slipping = nd > 1.2 and dt or 0
+  b.t, b.nd, b.slip = b.t + dt, b.nd + nd * dt, b.slip + slipping
+  b.lat, b.ratio = b.lat + latG * dt, b.ratio + (pred > 1 and E.lat / pred or 0) * dt
+  E.sec = E.sec + dt
+  if cond == 'wet' then E.wetSec = E.wetSec + dt end
+  E.lapSec, E.lapSlip, E.lapWater = E.lapSec + dt, E.lapSlip + slipping, water
+  local now = os.clock()
+  if now - E.save > 10 then E.save = now PAL.edgeFlush(E) end
+end
+
 -- Track edges. CSP gives the room to the left and right of the AI line; which of those is our "+sideways"
 -- direction is found from the corners: at an apex the AI line runs close to the inside edge.
 -- Water on the road in steps of 0.25 (with some hysteresis so it doesn't flap on a boundary), and the file key
@@ -1355,10 +1460,12 @@ function readSides()
     baseKey, N, leftIsPlus and '+' or '-', votes))
 
   local half = (model and model.info.halfWidth or 1.0) + PAL.wetClearAt(wetStep)   -- centre to outer tyre edge + room
+  PAL.edgeP, PAL.edgeM = {}, {}       -- room from the AI line to each edge, for the wet edge test
   for i = 1, N do
     local l = math.min(15, math.max(0, raw[i][1]))
     local r = math.min(15, math.max(0, raw[i][2]))
     local plus, minus = leftIsPlus and l or r, leftIsPlus and r or l
+    PAL.edgeP[i], PAL.edgeM[i] = plus, minus
     local lo, hi = -(minus - half), plus - half
     if lo > hi then lo, hi = (lo + hi) / 2, (lo + hi) / 2 end
     LO[i], HI[i] = lo, hi
@@ -1727,6 +1834,7 @@ local function update(dt)
     pcall(PAL.trackSlip, car, frameDt)
     pcall(PAL.rewet)
     if S.probe then pcall(PAL.surfaceProbe, car) end
+    if S.edgeLog then pcall(PAL.edgeTelemetry, car, frameDt) end
     local now = os.clock()
     if now - modelCheckTime > 1 then
       modelCheckTime = now
@@ -2702,6 +2810,12 @@ local function diagnostics()
   hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
   toggle('probe', 'Log surface probe to probe.log')
   if S.probe then hint(string.format('probe: %d samples (every 30 m, saved every 10 s)', PAL.probeLines and #PAL.probeLines or 0)) end
+  toggle('edgeLog', 'Wet edge test: log slip by distance to the edge')
+  if S.edgeLog then
+    local E = PAL.edgeT
+    hint(string.format('wet edge test: %.0f s cornering (%.0f s wet), file wetedge_c%03d_*.log, saved every 10 s',
+      E and E.sec or 0, E and E.wetSec or 0, math.floor(S.wetClear * 100 + 0.5)))
+  end
 end
 
 local function tabLook()
