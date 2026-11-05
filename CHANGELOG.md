@@ -15,7 +15,9 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## 0.7.0: learning that ignores traffic, and a fix for the learned acceleration
+## 0.7.0 (never published): learning that ignores traffic, and a fix for the learned acceleration
+
+*No zip or release was made for this version. These changes shipped inside 0.7.1.*
 
 | Area | Change |
 |---|---|
