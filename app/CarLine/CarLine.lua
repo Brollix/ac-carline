@@ -965,6 +965,19 @@ local function evaluatePass(p)
   local timed = p.timing and p.t > 0.3
   if timed then recordTime(c, p.t, not (p.off or p.spin)) end
   local target = VT[c.m]
+  -- carline.log: the gear the brake marker suggested for this corner against what the driver did, to tune the rule.
+  -- "line apex" is the speed the suggestion was made for; "model at your min" is what the rule says for the speed
+  -- you really reached, so a wrong apex speed and a wrong rule can be told apart
+  if usingCar() and model.gearFor and p.minV < 1e8 then
+    pcall(function()
+      local vLine = PAL.apexSpeed(idx(c.m - c.zsOff))
+      local gLine, rLine = model.gearFor(vLine)
+      local gYou, rYou = model.gearFor(p.minV)
+      Log.write('gear', string.format('C%d: marker %s (line apex %.0f km/h, %.0f rpm) | you: min %.0f km/h, in gear %s | model at your min: %s (%.0f rpm)%s',
+        c.id, tostring(gLine), vLine * 3.6, rLine or 0, p.minV * 3.6, tostring(p.gear), tostring(gYou), rYou or 0,
+        (p.off or p.spin) and ' | off/spin' or ''))
+    end)
+  end
   local before = brakeShift(c)
   c.passes = c.passes + 1
   if p.traffic then
@@ -1117,7 +1130,7 @@ local function trackLearning(car)
       pass.timing = true
       pass.t = 0
     end
-    if v < pass.minV then pass.minV = v end
+    if v < pass.minV then pass.minV = v pass.gear = field(car, 'gear') end   -- the gear at the slowest point, for carline.log
     local wo = field(car, 'wheelsOutside')
     if type(wo) == 'number' and wo >= 4 then pass.off = true end
     if v > 11 then

@@ -210,5 +210,6 @@ if __carlineLog then
   end
   for l in __carlineLog:gmatch('[^\n]+') do
     if l:find('%[info%]') then print('    log: ' .. l:sub(1, 160)) end
+    if l:find('%[gear%]') then print('    log: ' .. l:sub(1, 230)) end
   end
 end
