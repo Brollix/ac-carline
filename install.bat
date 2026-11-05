@@ -8,7 +8,7 @@ set "DST=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\apps\lua\Car
 
 if not exist "%DST%" mkdir "%DST%"
 for %%f in ("%SRC%\*.lua" "%SRC%\*.ini" "%SRC%\*.png" "%SRC%\*.txt") do copy /y "%%f" "%DST%" >nul
-rem la subcarpeta ui\ (modulos de la ventana); data\ no se toca nunca: ahi vive lo guardado
+rem the ui\ subfolder (window modules); data\ is never touched: that is where what was learned lives
 if exist "%SRC%\ui\*.lua" (
     if not exist "%DST%\ui" mkdir "%DST%\ui"
     for %%f in ("%SRC%\ui\*.lua") do copy /y "%%f" "%DST%\ui" >nul

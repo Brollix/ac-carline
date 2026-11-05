@@ -18,7 +18,7 @@ if exist "%STAGE%" rmdir /s /q "%STAGE%"
 mkdir "%STAGE%\apps\lua\CarLine"
 for %%f in ("%ROOT%app\CarLine\*.lua" "%ROOT%app\CarLine\*.ini" "%ROOT%app\CarLine\*.png" "%ROOT%app\CarLine\README.txt" "%ROOT%app\CarLine\LICENSE.txt") do copy /y "%%f" "%STAGE%\apps\lua\CarLine" >nul
 
-rem la subcarpeta ui\ va en el zip; data\ nunca (lo guardado es de cada uno)
+rem the ui\ subfolder goes in the zip; data\ never does (what was learned belongs to each user)
 if exist "%ROOT%app\CarLine\ui\*.lua" (
     mkdir "%STAGE%\apps\lua\CarLine\ui"
     for %%f in ("%ROOT%app\CarLine\ui\*.lua") do copy /y "%%f" "%STAGE%\apps\lua\CarLine\ui" >nul

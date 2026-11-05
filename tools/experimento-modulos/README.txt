@@ -1,23 +1,23 @@
-Experimento de la Etapa 0 de la modularizacion (docs/0.8.x-modularizacion.md, seccion 5)
-==========================================================================================
+Stage 0 experiment of the modularization (docs/0.8.x-modularizacion.md, section 5)
+=================================================================================
 
-Para que sirve: el smoke no puede responder cuatro dudas que solo se ven dentro del juego. Hay que
-contestarlas antes de mover codigo a modulos, porque deciden donde van los archivos:
+What it is for: the smoke test cannot answer four questions that only show up inside the game. They have to
+be answered before any code is moved into modules, because they decide where the files go:
 
-  1. ac.storage llamado desde un modulo (cl_cfg.lua) persiste entre reinicios igual que desde el archivo principal.
-  2. __dirname dentro de un modulo apunta a la carpeta de la app (de ahi sale dataFolder()).
-  3. require('ui/tabs') (modulo en una subcarpeta) anda, y el nombre ui no pisa el global ui de CSP.
-     Plan B si falla: la subcarpeta se llama cl_ui (el experimento prueba las dos).
-  4. io.save escribe en data\ aunque la carpeta todavia no exista (si no, hay que crearla con io.createDir).
+  1. ac.storage called from a module (cl_cfg.lua) persists between restarts just like from the main file.
+  2. __dirname inside a module points at the app folder (dataFolder() comes from it).
+  3. require('ui/tabs') (a module in a subfolder) works, and the name ui does not clash with CSP's ui global.
+     Plan B if it fails: the subfolder is called cl_ui (the experiment tries both).
+  4. io.save writes to data\ even when the folder does not exist yet (if not, it has to be created with io.createDir).
 
-Como correrlo (cerrar el juego antes de instalar):
+How to run it (close the game before installing):
 
-  1. tools\experimento-modulos\instalar.bat       (copia la app CarLineExp a apps\lua\CarLineExp)
-  2. Abrir el juego, entrar a una sesion, abrir la ventana "CarLineExp" de la barra de apps.
-  3. Mirar las lineas: PASS en verde / FAIL en rojo. Lo mismo queda en apps\lua\CarLineExp\experimento.log.
-  4. Cerrar el juego y abrirlo otra vez, abrir la ventana de nuevo: la linea "runs" tiene que subir de a 1
-     y la del archivo de data\ de la vez anterior tiene que pasar a verde.
-  5. Pasar el resultado (o el experimento.log) a la sesion de la modularizacion.
-  6. Despues se puede borrar la carpeta apps\lua\CarLineExp.
+  1. tools\experimento-modulos\instalar.bat      (copies the CarLineExp app to apps\lua\CarLineExp)
+  2. Start the game, enter a session, open the "CarLineExp" window from the apps bar.
+  3. Read the lines: PASS in green / FAIL in red. The same text is saved in apps\lua\CarLineExp\experimento.log.
+  4. Close the game and start it again, open the window again: the "runs" line must grow by 1 and the data\
+     line about the previous start must turn green.
+  5. Pass the result (or experimento.log) to the modularization session.
+  6. Afterwards the folder apps\lua\CarLineExp can be deleted.
 
-No toca CarLine ni sus archivos guardados.
+It does not touch CarLine or its saved files.

@@ -1,10 +1,10 @@
 @echo off
-rem Foto dorada: corre el smoke en 4 escenarios y compara la salida (normalizada, sin horas ni duraciones)
-rem con la referencia guardada en tools\golden\. Una etapa de la modularizacion no debe cambiar ni una linea.
-rem Uso: tools\golden.bat            compara contra la foto dorada (falla si hay diferencias)
-rem      tools\golden.bat update     guarda la salida actual como foto dorada (solo si el cambio de comportamiento es a proposito)
-rem      tools\golden.bat perf       microbenchmark de update y draw3D (3 rondas de 1500 cuadros, mejor ronda)
-rem Escenarios: solo (un auto), car2 (otro auto, 3 marcadores), wet (agua que cambia a mitad + prueba del borde), probe (sonda + otros autos).
+rem Golden photo: runs the smoke in 4 scenarios and compares the output (normalised: no times or durations)
+rem with the reference saved in tools\golden\. A stage of the modularization must not change a single line.
+rem Usage: tools\golden.bat            compare with the golden photo (fails if there are differences)
+rem        tools\golden.bat update     save the current output as the golden photo (only if a change of behaviour is intended)
+rem        tools\golden.bat perf       microbenchmark of update and draw3D (3 rounds of 1500 frames, best round)
+rem Scenarios: solo (one car), car2 (another car, 3 markers), wet (water that changes mid-run + edge test), probe (surface probe + other cars).
 
 setlocal
 set "ROOT=%~dp0.."
@@ -13,7 +13,7 @@ set "EXE=%ROOT%\tools\bin\CarModelTester.exe"
 set "GOLD=%ROOT%\tools\golden"
 set "OUT=%TEMP%\carline-golden"
 
-rem compila el probador y revisa sintaxis y limites; si esto falla no tiene sentido seguir
+rem builds the tester and checks syntax and limits; if this fails there is no point going on
 call "%ROOT%\test-modelo.bat" check || exit /b 1
 
 if /i "%~1"=="perf" (
@@ -26,7 +26,7 @@ if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%GOLD%" mkdir "%GOLD%"
 del /q "%OUT%\*" 2>nul
 
-rem los cuatro escenarios en paralelo (cada uno tarda ~1 minuto); cada proceso hereda las variables del momento
+rem the four scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
 set "CARLINE_MARKS="
 set "CARLINE_WET="
 set "CARLINE_WET_LATER="
@@ -65,18 +65,18 @@ set "BAD=0"
 for %%n in (solo car2 wet probe) do (
     if /i "%~1"=="update" (
         copy /y "%OUT%\%%n.txt" "%GOLD%\%%n.txt" >nul
-        echo guardado  %%n
+        echo saved     %%n
     ) else (
-        fc "%GOLD%\%%n.txt" "%OUT%\%%n.txt" >nul && (echo igual     %%n) || (echo DIFERENTE %%n: fc "%GOLD%\%%n.txt" "%OUT%\%%n.txt" & set "BAD=1")
+        fc "%GOLD%\%%n.txt" "%OUT%\%%n.txt" >nul && (echo same      %%n) || (echo DIFFERENT %%n: fc "%GOLD%\%%n.txt" "%OUT%\%%n.txt" & set "BAD=1")
     )
 )
-rem un smoke que murio con error tampoco es "igual": se nota porque la linea OK falta
+rem a smoke run that died with an error is not "same" either: it shows because the OK line is missing
 for %%n in (solo car2 wet probe) do (
-    findstr /b /c:"OK  " "%OUT%\%%n.txt" >nul || (echo FALLO     %%n: no hay linea OK, ver %OUT%\%%n.txt & set "BAD=1")
+    findstr /b /c:"OK  " "%OUT%\%%n.txt" >nul || (echo FAILED    %%n: no OK line, see %OUT%\%%n.txt & set "BAD=1")
 )
 exit /b %BAD%
 
 :launch
-rem %1 nombre del escenario, %2 auto
+rem %1 scenario name, %2 car
 start "" /b cmd /c ""%EXE%" "%ROOT%\app\CarLine" "%CARS%" smoke %2 > "%OUT%\%1.txt" 2>&1 & echo x> "%OUT%\%1.done""
 exit /b 0

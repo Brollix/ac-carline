@@ -1,6 +1,6 @@
 @echo off
-rem Instala la app de experimento CarLineExp en el juego (apps\lua\CarLineExp), al lado de CarLine.
-rem Para borrarla despues: carpeta apps\lua\CarLineExp.
+rem Installs the CarLineExp experiment app in the game (apps\lua\CarLineExp), next to CarLine.
+rem To remove it afterwards: delete the folder apps\lua\CarLineExp.
 setlocal
 set "SRC=%~dp0CarLineExp"
 set "DST=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\apps\lua\CarLineExp"
@@ -10,4 +10,4 @@ for %%d in (ui cl_ui) do (
     if not exist "%DST%\%%d" mkdir "%DST%\%%d"
     for %%f in ("%SRC%\%%d\*.lua") do copy /y "%%f" "%DST%\%%d" >nul
 )
-echo Instalado en %DST%
+echo Installed in %DST%
