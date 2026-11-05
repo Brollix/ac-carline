@@ -82,7 +82,8 @@ _G.ac = {
   DataLUT11 = { carData = function(_, name) return parseLut(readFile(name)) end },
 }
 _G.physics = { raycastTrack = function() return -1 end }
-_G.render = setmetatable({ quad = function() end }, { __index = function() return stub end })
+local circles = 0   -- brake markers drawn this frame
+_G.render = setmetatable({ quad = function() end, circle = function() circles = circles + 1 end }, { __index = function() return stub end })
 local uiCalls, texts = 0, {}
 _G.ui = setmetatable({
   tabBar = function(_, f) f() end,
@@ -117,12 +118,16 @@ if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').
 
 dofile(__appDir .. '/CarLine.lua')
 if os.getenv and os.getenv('CARLINE_PROBE') == '1' then storage.probe = true end
+if os.getenv and os.getenv('CARLINE_MARKS') then storage.markCount = tonumber(os.getenv('CARLINE_MARKS')) or 1 end
 
 -- drive: speed follows 97% of whatever the line allows, so it brakes and accelerates like a driver would
 local dt = 0.1
+local maxMarks = 0
 local function frame()
   script.update(dt)
+  circles = 0
   draw3D()
+  maxMarks = math.max(maxMarks, circles)
 end
 
 frame()   -- builds the track and the model
@@ -170,7 +175,9 @@ for style = 1, 4 do
 end
 storage.style = 4
 
-print(string.format('OK  %s: %d laps, speed %.0f-%.0f km/h, ui lines drawn %d', carId, laps, vMin * 3.6, vMax * 3.6, uiCalls))
+-- one brake marker at a time by default, however many corners are in view
+if maxMarks > storage.markCount then error('brake markers drawn at once: ' .. maxMarks .. ' (setting ' .. storage.markCount .. ')') end
+print(string.format('OK  %s: %d laps, speed %.0f-%.0f km/h, ui lines drawn %d, most brake markers at once %d', carId, laps, vMin * 3.6, vMax * 3.6, uiCalls, maxMarks))
 
 texts = {}
 windowMain(dt)

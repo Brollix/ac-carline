@@ -29,7 +29,7 @@ The line is a colour code. You don't need to read numbers:
 | **Yellow to orange** | **READY** | A braking zone is coming | Get ready |
 | **Red** | **BRAKE** | At this speed you can't make that part of the track | Brake as late as possible once the red reaches your car |
 
-The red markers stand up and fall like dominoes as you brake. The warning length follows how hard the stop is: a big stop warns early, a small lift barely shows.
+The violet **circle** on the road is the brake point. It fades as the braking still needed gets smaller: ease off the brake with it (trail braking). The **number** in it is the gear to be in for that corner. Only the nearest one is drawn (**Markers at once** in Look). The red markers stand up and fall like dominoes as you brake. The warning length follows how hard the stop is: a big stop warns early, a small lift barely shows.
 
 **Extra words in the HUD**
 
@@ -110,8 +110,8 @@ On a dry road none of this applies.
 
 | Tab | What's in it |
 |---|---|
-| **Drive** | Show the line, brake point marker on/off, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
-| **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
+| **Drive** | **What am I looking at?** (closed: explains the colours, the circle and the number in it), show the line, brake point marker on/off, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
+| **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (how many at once, size, gear number size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
 | **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, reset and the track map |
 | **About** | Version, author and Discord for feedback |
 

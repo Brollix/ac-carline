@@ -363,30 +363,62 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
     local f = x - i
     return t[i] + (t[i + 1] - t[i]) * f
   end
-  -- Gear for a corner whose slowest point is at speed v: the highest one that keeps the engine in its power band
-  -- (from where the power reaches 85% of its peak up to just under the limiter), so the car pulls hard out of
-  -- the corner and still has room to rev. If none is in the band, the highest one under the limiter (the
-  -- lowest gears when the corner is very slow). Returns the gear (1 = first) and its revs, or nil.
-  local rpmLo = limiter * 0.6
-  if power and limiter > 0 then
-    local peak = 0
-    for rpm = 500, limiter, 100 do peak = math.max(peak, lutGet(power, rpm, 0) * rpm) end
-    for rpm = 500, limiter, 100 do
-      if lutGet(power, rpm, 0) * rpm >= 0.85 * peak then rpmLo = rpm break end
-    end
+  -- Gear for a corner whose slowest point is at speed v: the highest one that still pulls hard out of it. A gear
+  -- counts if its drive force at that speed is at least GEAR_PULL (75%) of what the best gear gives, capped by what
+  -- the tyres can put down (so on a traction-limited exit a taller gear is as good as a low one) and the engine is
+  -- under the limiter. Before, it asked for 85% of peak power, which sent the car a gear lower than a driver needs
+  -- (2nd for a corner that 3rd takes flat out). If no gear is under the limiter, the top one.
+  -- prev, if given, is the gear shown before: it is kept while it stays within GEAR_KEEP (65%), so a corner right
+  -- on the edge between two gears doesn't flip each time its speed moves a little.
+  -- Returns the gear (1 = first) and its revs, or nil.
+  M.GEAR_PULL, M.GEAR_KEEP = 0.75, 0.65
+  local function gearForce(g, wheelRpm)
+    local rpm = wheelRpm * gears[g] * final
+    local torque = lutGet(power, rpm, 0) * (1 + boost)   -- the real revs: accel()'s launch clutch slip isn't a gear choice
+    return torque * gears[g] * final * M.DRIVE_EFF / driveR, rpm
   end
-  m.gearFor = function(v)
+  m.gearFor = function(v, prev)
     if not power or #gears == 0 then return nil end
     local wheelRpm = v / driveR * 60 / (2 * math.pi)
-    local under, underRpm = nil, 0
+    -- the most force the tyres can put down at this speed, and the most any gear under the limiter gives
+    local _, _, drag = axleLoads(v)
+    local fCap = (accel(v) + M.ROLLING * G) * mass + drag
+    local fBest = 0
+    for g = 1, #gears do
+      local f, rpm = gearForce(g, wheelRpm)
+      if rpm <= limiter * 0.97 and f > fBest then fBest = f end
+    end
+    fBest = math.min(fBest, fCap)
+    if fBest <= 0 then return #gears, wheelRpm * gears[#gears] * final end
+    local function usable(g)
+      local f, rpm = gearForce(g, wheelRpm)
+      if rpm > limiter * 0.97 then return nil end
+      return math.min(f, fBest) / fBest, rpm
+    end
+    local pick, loose
     for g = #gears, 1, -1 do
-      local rpm = wheelRpm * gears[g] * final
-      if rpm <= limiter * 0.97 then
-        if rpm >= rpmLo then return g, rpm end
-        if rpm > underRpm then under, underRpm = g, rpm end      -- below the band: the closest to it
+      local share, rpm = usable(g)
+      if share then
+        if not pick and share >= M.GEAR_PULL then pick = g end
+        if not loose and share >= M.GEAR_KEEP then loose = g end
+        if pick and loose then break end
       end
     end
-    if under then return under, underRpm end
+    if prev and pick and loose and prev <= loose and prev >= pick and gears[prev] then
+      local share = usable(prev)
+      if share and share >= M.GEAR_KEEP then pick = prev end
+    end
+    if pick then
+      local _, rpm = gearForce(pick, wheelRpm)
+      return pick, rpm
+    end
+    -- nothing pulls enough (very slow, or no gear under the limiter): the one under the limiter that pulls most
+    local best, bestShare = nil, 0
+    for g = #gears, 1, -1 do
+      local share = usable(g)
+      if share and share > bestShare then best, bestShare = g, share end
+    end
+    if best then local _, rpm = gearForce(best, wheelRpm) return best, rpm end
     return #gears, wheelRpm * gears[#gears] * final          -- faster than the top gear's limiter
   end
   m.lat = function(v) return lookup(LAT, v) end

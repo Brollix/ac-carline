@@ -58,6 +58,8 @@ local S = ac.storage({
   markW = 4.0,                       -- its diameter (m)
   markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
   markGear = true,                   -- the gear to drop to is written in the circle
+  markGearSize = 0.7,                -- size of that number, against the circle (1 = the old size)
+  markCount = 1,                     -- how many brake markers are drawn at once (the nearest ones)
   markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
@@ -1908,9 +1910,9 @@ function PAL.apexSpeed(j)
 end
 
 -- The gear to be in for a corner whose slowest point is at speed v (nil if the car's data has no gears)
-function PAL.gearFor(v)
+function PAL.gearFor(v, prev)
   if not (usingCar() and model.gearFor) then return nil end
-  local ok, g = pcall(model.gearFor, v)
+  local ok, g = pcall(model.gearFor, v, prev)
   return ok and g or nil
 end
 
@@ -1934,7 +1936,7 @@ local function drawMark(p, alpha, gear)
     local t = PAL.txtC
     if not t then t = rgbm(1, 1, 1, 1) PAL.txtC = t end
     t.mult = alpha                       -- fades with the circle
-    render.debugText(Q1, tostring(gear), t, math.max(1, r * 1.6))
+    render.debugText(Q1, tostring(gear), t, math.max(0.5, r * 1.6 * S.markGearSize))
   end
 end
 
@@ -2080,7 +2082,10 @@ local function drawLine3D()
   if S.brakeMark and PAL.mark then
     local ke = 1 - math.exp(-frameDt * 12)
     local mk, new = PAL.mk or {}, {}
-    for b = 1, nbp do
+    -- BP runs from the farthest brake point to the nearest: only the nearest few get a marker (with the line
+    -- drawn far ahead, every corner in view would otherwise carry its own circle and gear number)
+    local first = math.max(1, nbp - math.max(1, math.floor(S.markCount + 0.5)) + 1)
+    for b = first, nbp do
       local t = BP[b]
       local want = S.markShrink and math.min(1, math.max(0, BPD[b] / 120)) or 1
       local hit, hd
@@ -2095,7 +2100,7 @@ local function drawLine3D()
         local d = ((t - hit.p + N / 2) % N) - N / 2
         hit.p = (hit.p + d * ke - 1) % N + 1
         hit.s = hit.s + (want - hit.s) * ke
-        hit.g = PAL.gearFor(BPV[b])
+        hit.g = PAL.gearFor(BPV[b], hit.g)
         new[#new + 1] = hit
       else
         new[#new + 1] = { p = t, s = want, g = PAL.gearFor(BPV[b]), used = true }
@@ -2151,9 +2156,15 @@ local function section(title, open, fn)
   end
 end
 
-local function slider(key, label, min, max, fmt, rebuild)
+-- Tooltip for the widget just drawn (skipped when the build has no tooltips)
+local function tip(text)
+  if text and ui.itemHovered and ui.setTooltip and ui.itemHovered() then ui.setTooltip(text) end
+end
+
+local function slider(key, label, min, max, fmt, rebuild, help)
   if ui.setNextItemWidth then ui.setNextItemWidth(availW()) end
   local val, changed = ui.slider('##' .. key, S[key], min, max, label .. ': ' .. fmt)
+  tip(help)
   if changed then
     S[key] = val
     if ready then
@@ -2166,8 +2177,25 @@ local function slider(key, label, min, max, fmt, rebuild)
   end
 end
 
-local function toggle(key, label)
+local function toggle(key, label, help)
   if ui.checkbox(label, S[key]) then S[key] = not S[key] end
+  tip(help)
+end
+
+-- What each thing on the road means (Drive tab, top)
+local function guide()
+  hint('Line colour')
+  ui.textColored('Green', C.green) ui.sameLine() ui.text('you have margin: keep going')
+  ui.textColored('Yellow / orange', C.yellow) ui.sameLine() ui.text('a braking zone is coming')
+  ui.textColored('Red', C.red) ui.sameLine() ui.text('brake once the red reaches your car')
+  offY(4)
+  hint('Circle on the road (brake marker)')
+  ui.textWrapped('It sits at the brake point. It fades as the braking still needed gets smaller: ' ..
+    'ease off the brake with it (trail braking) and let go when it is gone.')
+  offY(4)
+  hint('Number in the circle')
+  ui.textWrapped('The gear to be in for the corner it leads to. Only the nearest corner has one; ' ..
+    'Look > Brake marker sets how many, and how big.')
 end
 
 local function multColor(m)
@@ -2430,6 +2458,7 @@ local function choiceButton(label, selected, w)
 end
 
 local function tabDrive()
+  section('What am I looking at?', false, guide)
   header('Line')
   toggle('show', 'Show line')
   ui.sameLine()
@@ -2461,7 +2490,7 @@ local function tabDrive()
     end
     slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
   end
-  toggle('brakeMark', 'Brake point marker')
+  toggle('brakeMark', 'Brake point marker', 'A circle where you should brake. It fades as less braking is needed: ease off the brake with it.')
   toggle('hideGameLine', "Turn off the game's ideal line")
   if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press I") end
   toggle('soloOnly', 'Learn speed only when alone on track')
@@ -2669,16 +2698,18 @@ local function tabLook()
   end)
 
   section('Brake marker', false, function()
+    slider('markCount', 'Markers at once', 1, 4, '%.0f', nil, 'How many brake markers show: the nearest ones. With 1 you only see the next corner.')
     slider('markW', 'Size', 0.5, 10.0, '%.1f m')
     slider('markX', 'Side (+ right)', -10.0, 10.0, '%.1f m')
     slider('markY', 'Up / down', -0.30, 3.00, '%.2f m')
     slider('markF', 'Forward / back', -30.0, 30.0, '%.0f m')
-    toggle('markShrink', 'Fade as braking eases')
-    toggle('markGear', 'Show the gear to drop to')
+    toggle('markShrink', 'Fade as braking eases', 'The circle fades as the braking still needed gets smaller: ease off the brake with it.')
+    toggle('markGear', 'Show the gear to drop to', 'The number in the circle: the gear to be in for that corner.')
+    if S.markGear then slider('markGearSize', 'Gear number size', 0.3, 2.0, '%.1fx') end
     toggle('markPreview', 'Preview: show it on the line ahead of the car')
     if S.markPreview then slider('markPrev', 'Preview distance', 5.0, 60.0, '%.0f m') end
     if ui.button('Reset marker##mark') then
-      S.markX, S.markY, S.markF, S.markW = 0, 0, 0, 4.0
+      S.markX, S.markY, S.markF, S.markW, S.markCount, S.markGearSize = 0, 0, 0, 4.0, 1, 0.7
     end
   end)
 end

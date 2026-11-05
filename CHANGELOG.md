@@ -4,6 +4,17 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## 0.7.1: one brake marker at a time and a guide for what is on the road
+
+| Area | Change |
+|---|---|
+| **Brake markers** | With the line drawn far ahead, every corner in view had its own circle and gear number, so the screen filled with numbers. Now only the nearest brake marker is drawn; **Markers at once** in Look (Brake marker) shows up to 4 |
+| **Gear number** | Smaller by default, with its own **Gear number size** slider in Look |
+| **Gear to drop to** | It dropped a gear more than needed (2nd for a corner 3rd takes flat out). Now it is the highest gear that still gives at least 75% of the best drive force at that speed, capped by what the tyres can put down, using the real revs. A gear already shown stays while it gives 65% or more, so a corner on the edge between two gears stops flipping while its marker is on screen |
+| **Guide** | Drive starts with a closed section, **What am I looking at?**, that explains the line colours, the circle (it fades as you ease off the brake) and the number in it. The brake marker settings now have tooltips |
+
+---
+
 ## 0.7.0: learning that ignores traffic, and a fix for the learned acceleration
 
 | Area | Change |
