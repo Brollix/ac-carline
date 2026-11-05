@@ -140,7 +140,16 @@ end
 
 frame()   -- builds the track and the model
 if not windowMain then error('windowMain missing') end
+-- first run: the HUD points at the settings window until that one has been opened
+texts = {}
+windowHud(dt)
+local hinted = false
+for _, s in ipairs(texts) do if s:find('Settings:') then hinted = true end end
+if not hinted then error('HUD: no hint about the settings window on the first run') end
 windowMain(dt)
+texts = {}
+windowHud(dt)
+for _, s in ipairs(texts) do if s:find('Settings:') then error('HUD: the settings hint stays after the main window was opened') end end
 
 local vMin, vMax, brakeCalls, laps, last = 1e9, 0, 0, 0, 0
 local v = 30

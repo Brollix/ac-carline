@@ -65,6 +65,7 @@ local S = ac.storage({
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
   probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)
+  configSeen = false, -- the CarLine window (all the settings) has been opened once: the HUD stops pointing at it
   edgeLog = false,    -- wet edge test: log tyre slip by distance to the track edge to wetedge_*.log (Diagnostics)
   fallSpeed = 10,     -- rise/fall animation speed
   page = 1,
@@ -2891,9 +2892,12 @@ local function hudWindow()
   if nextCornerKmh then
     ui.textColored(string.format('%.0f km/h in %.0f m', nextCornerKmh, nextCornerDist), C.grey)
   end
+  -- the settings are in the other window, and the HUD is the one most people have open: say so until they open it once
+  if not S.configSeen then hint('Settings: enable "CarLine" in the apps bar') end
 end
 
 local function mainWindow()
+  S.configSeen = true       -- this function only runs while the window is open
   if err then
     ui.textColored('Error: ' .. err, C.red)
     hint('Details in carline.log, in the app folder.')
