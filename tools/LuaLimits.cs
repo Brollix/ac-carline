@@ -9,7 +9,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 class LuaLimits {
-    const int MaxLocals = 200, WarnLocals = 185, MaxUpvalues = 60;
+    // LuaJIT's own limits are 200 locals and 60 upvalues. The check is stricter: a file over `maxLocals` (150 by default,
+    // decided on 2026-11-05) fails, so no module gets close to the wall again.
+    public const int HardLocals = 200, DefaultMaxLocals = 150;
+    const int MaxUpvalues = 60;
+    int _maxLocals = DefaultMaxLocals;
 
     class Block {
         public int Fn;
@@ -221,10 +225,8 @@ class LuaLimits {
         var problems = new List<string>();
         for (var f = 0; f < _fns.Count; f++) {
             var where = f == 0 ? "main chunk" : "function at line " + _fns[f].Line;
-            if (_fns[f].MaxActive > MaxLocals) {
-                problems.Add(string.Format("{0} has {1} local variables alive at once (LuaJIT allows {2})", where, _fns[f].MaxActive, MaxLocals));
-            } else if (_fns[f].MaxActive > WarnLocals) {
-                Console.WriteLine("WARN   {0}: {1} local variables alive at once (limit {2})", where, _fns[f].MaxActive, MaxLocals);
+            if (_fns[f].MaxActive > _maxLocals) {
+                problems.Add(string.Format("{0} has {1} local variables alive at once (the check allows {2}; LuaJIT {3})", where, _fns[f].MaxActive, _maxLocals, HardLocals));
             }
             if (_fns[f].Upvalues.Count > MaxUpvalues) {
                 problems.Add(string.Format("{0} uses {1} upvalues (LuaJIT allows {2}): {3}", where, _fns[f].Upvalues.Count, MaxUpvalues, string.Join(" ", _fns[f].Upvalues)));
@@ -236,6 +238,10 @@ class LuaLimits {
     bool IsFunctionAt(int k) { return T(k) == "function"; }
 
     public static List<string> Check(string source) {
-        return new LuaLimits().Run(source);
+        return Check(source, DefaultMaxLocals);
+    }
+
+    public static List<string> Check(string source, int maxLocals) {
+        return new LuaLimits { _maxLocals = maxLocals }.Run(source);
     }
 }

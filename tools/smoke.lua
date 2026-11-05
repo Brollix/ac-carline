@@ -117,6 +117,40 @@ end
 -- the slow fastest-line pass is measured by 'bench'; here it is skipped unless CARLINE_FULL=1
 if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').STEPS = {} end
 
+-- virtual time: the app reads os.clock (throttles, "every 10 s" saves, learning messages) and os.date, so the same
+-- run gave different output depending on how fast the machine was. Here the clock only moves when frame() says so
+-- (dt per frame) and the date is fixed: the output of two runs of the same code is identical (tools/golden.bat).
+local realClock = os.clock
+local vclock = 1000
+os.clock = function() return vclock end
+do
+  local realDate = os.date
+  os.date = function(fmt, t) return realDate('!' .. tostring(fmt or '%c'):gsub('^!', ''), t or 1762380000) end
+end
+
+-- strict globals (safety net for moving code between modules): from here on, reading or writing a global that is
+-- not declared is an error. The app only declares what manifest.ini asks for (the window and draw callbacks);
+-- anything else that leaks (a name left behind when moving code, a typo) stops the run with the name and the line.
+-- The __ names are the smoke test's own optional outputs.
+do
+  local writable = { windowMain = true, windowHud = true, draw3D = true }
+  local optional = { __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true }
+  setmetatable(_G, {
+    __index = function(_, k)
+      if optional[k] then return nil end
+      error('strict globals: read of undeclared global "' .. tostring(k) .. '"', 2)
+    end,
+    __newindex = function(t, k, val)
+      if not (writable[k] or optional[k]) then error('strict globals: write of undeclared global "' .. tostring(k) .. '"', 2) end
+      rawset(t, k, val)
+    end,
+  })
+  -- the net must really be there (a bare name, not only _G.name), or a green run would mean nothing
+  if pcall(load('return __strict_selftest_read')) or pcall(load('__strict_selftest_write = 1')) then
+    error('strict globals are not enforced by this interpreter')
+  end
+end
+
 dofile(__appDir .. '/CarLine.lua')
 if os.getenv and os.getenv('CARLINE_PROBE') == '1' then storage.probe = true end
 -- CARLINE_EDGE=1 turns on the wet edge test (use it with CARLINE_WET=<water>); the fake tyres slip more near the edge
@@ -132,6 +166,7 @@ if os.getenv and os.getenv('CARLINE_MARKS') then storage.markCount = tonumber(os
 local dt = 0.1
 local maxMarks = 0
 local function frame()
+  vclock = vclock + dt
   script.update(dt)
   circles = 0
   draw3D()
@@ -184,6 +219,29 @@ for f = 1, 1500 do
   if v > 80 then v = 80 end
 end
 
+-- CARLINE_PERF=1: microbenchmark of update and draw3D (the cost of the code, not of the fake car). 1500 frames
+-- each, 3 rounds, the best round; compare with the number from before a change (tools/golden.bat perf).
+if os.getenv and os.getenv('CARLINE_PERF') == '1' then
+  local function timeIt(name, fn)
+    local best = math.huge
+    for _ = 1, 3 do
+      local t0 = realClock()
+      for _ = 1, 1500 do
+        car.splinePosition = (car.splinePosition + 30 * dt / TRACK_LEN) % 1
+        car.position = pointAt(car.splinePosition)
+        car.speedKmh = 30 * 3.6
+        vclock = vclock + dt
+        fn()
+      end
+      best = math.min(best, realClock() - t0)
+    end
+    print(string.format('PERF %s %.4f ms/frame', name, best / 1500 * 1000))
+  end
+  car.acceleration = vec3(0, 0, 0)
+  timeIt('update', function() script.update(dt) end)
+  timeIt('draw3D', draw3D)
+end
+
 -- every style, standing up and flat, and its settings panel
 for style = 1, 4 do
   storage.style = style
@@ -226,13 +284,18 @@ if os.getenv and os.getenv('CARLINE_EDGE') == '1' then
   for l in __edgeLog:gmatch('[^\n]+') do print('      ' .. l:sub(1, 140)) end
 end
 
+-- clock times and durations change on every run: keep the text, drop the numbers, so the output can be diffed
+local function norm(l)
+  return (l:gsub('^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d ', ''):gsub(' in [%d%.]+ m?s', ' in <time>'))
+end
+
 -- the app logs its errors instead of crashing: show them, so a "passing" run can't hide one
 if __carlineLog then
   for l in __carlineLog:gmatch('[^\n]+') do
     if l:find('%[error%]') or l:find('^    ') then print('LOG ' .. l) end
   end
   for l in __carlineLog:gmatch('[^\n]+') do
-    if l:find('%[info%]') then print('    log: ' .. l:sub(1, 160)) end
-    if l:find('%[gear%]') then print('    log: ' .. l:sub(1, 230)) end
+    if l:find('%[info%]') then print('    log: ' .. norm(l):sub(1, 160)) end
+    if l:find('%[gear%]') then print('    log: ' .. norm(l):sub(1, 230)) end
   end
 end

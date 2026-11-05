@@ -57,16 +57,25 @@ static class CarModelTester {
 
         if (args.Length >= 3 && args[2] == "check") {
             // Syntax check of every .lua file in the app (MoonSharp parses Lua 5.2, close enough to CSP's LuaJIT)
+            // The app folder and its subfolders (ui\), but not data\ (saved files, not code).
+            // Limit of local variables per function: 150 for every file, except CarLine.lua while it is being split
+            // (see docs/0.8.x-modularizacion.md): it keeps LuaJIT's own 200 until the modules take its names.
             var failed = 0;
-            foreach (var file in Directory.GetFiles(appDir, "*.lua")) {
+            var root = Path.GetFullPath(appDir).TrimEnd('\\') + "\\";
+            var files = Directory.GetFiles(appDir, "*.lua", SearchOption.AllDirectories)
+                .Where(f => !f.Substring(root.Length).StartsWith("data\\", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
+            foreach (var file in files) {
+                var name = Path.GetFullPath(file).Substring(root.Length).Replace('\\', '/');
                 try {
                     var text = File.ReadAllText(file);
-                    new Script().LoadString(text, null, Path.GetFileName(file));
-                    var limits = LuaLimits.Check(text);
+                    new Script().LoadString(text, null, name);
+                    var maxLocals = name == "CarLine.lua" ? LuaLimits.HardLocals : LuaLimits.DefaultMaxLocals;
+                    var limits = LuaLimits.Check(text, maxLocals);
                     if (limits.Count == 0) {
-                        Console.WriteLine("OK     " + Path.GetFileName(file));
+                        Console.WriteLine("OK     " + name);
                     } else {
-                        foreach (var problem in limits) Console.WriteLine("ERROR  " + Path.GetFileName(file) + ": " + problem);
+                        foreach (var problem in limits) Console.WriteLine("ERROR  " + name + ": " + problem);
                         failed++;
                     }
                 } catch (SyntaxErrorException e) {

@@ -1,0 +1,7 @@
+Microbenchmark reference (tools\golden.bat perf): ks_mazda_miata, smoke under MoonSharp, best of 3 rounds of 1500 frames.
+Measured on the 0.7.1 code plus the wetClear, edge test and HUD hint commits, before the modularization (3 runs):
+  update  3.26 - 3.49 ms/frame
+  draw3D  21.26 - 21.62 ms/frame
+Tolerance: up to +15% over the upper figure of each (update <= 4.0, draw3D <= 24.9). The run-to-run noise is about 4%.
+MoonSharp interprets the code, so a table access costs more than in the game's LuaJIT: a result inside the tolerance here
+is a safe one there. Run it alone, with nothing else heavy open.
