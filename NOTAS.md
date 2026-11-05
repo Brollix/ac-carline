@@ -73,3 +73,8 @@ App Lua de CSP para Assetto Corsa: racing line calculada con los datos del auto.
 - **Aceleración aprendida (`ACCL`):** antes solo subía; ahora sigue al auto en los dos sentidos y no pasa de 1.15 × `model.accel(v)`. La calibración por auto (`calib_*.txt`) sigue siendo solo de subida, como se describe arriba.
 - **Línea ideal del juego:** el comando es `IDEAL_LINE` (sección de `cfg\controls.ini`; la tecla por defecto es I, sin modificador). Se manda hasta 3 veces cada 2 s mientras siga prendida, y el log dice qué devolvió.
 - **Banda de agua en los bordes:** sigue siendo estática (`wetEdge`, 1 m con la pista totalmente mojada). Los archivos de la pista no traen datos de agua (`rainWater` es un número global); CSP da `require('shared/sim/surfaces').raycastDetailed(pos, dir, largo)` con la superficie bajo un punto (tipo, agarre, `dirtAdditive`, si es pista válida). La sonda (`S.probe`, bloque de diagnóstico de Look, apagada por defecto) lo lee cada 30 m a lo ancho de la pista y lo guarda en `probe.log` junto con `rainWater`/`rainWetness`: manejando la misma vuelta en seco y en lluvia se ve si el borde mojado se distingue. Si no, el camino es aprender por telemetría dónde pierde agarre el auto.
+
+## Plan 0.8.x (documentado, sin construir)
+
+- [`docs/0.8.x-modularizacion.md`](docs/0.8.x-modularizacion.md): partir `CarLine.lua` en módulos (hoy 2.799 líneas, 186 de 200 locales, `update` con ~44 de 60 upvalues). Es lo primero y lo más importante.
+- [`docs/0.8.x-base-de-datos.md`](docs/0.8.x-base-de-datos.md): base local en un módulo `cl_store` (huella del auto para detectar aprendizaje viejo, migración sin borrar nada, historial) y, mucho después, exportar/importar para compartir. Se construye sobre la modularización, no antes.
