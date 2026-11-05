@@ -25,7 +25,7 @@ local S = ac.storage({
   style = 4,          -- 1 = blocks, 2 = arrows, 3 = solid line, 4 = chevrons
   optimal = true,     -- draw the fastest line for this car (computed) instead of the track's AI line
   edge = 0.2,         -- optimal line: room kept between the tyres and the track edge (m)
-  wetEdge = 1.0,      -- extra room kept from the edges with the road fully wet: puddles gather there (m)
+  wetClear = 0.9,     -- distance kept between the tyres and the track edges with the road fully wet (m); the edges are slippery when wet
   warnShare = 50,     -- yellow to orange warning before each brake point (red), % of the braking distance
   -- shape of each style, in metres (stand = height of a red block standing up)
   blkW = 0.55, blkL = 0.55, blkStand = 0.55,                 -- blocks
@@ -1301,16 +1301,22 @@ end
 -- Track edges. CSP gives the room to the left and right of the AI line; which of those is our "+sideways"
 -- direction is found from the corners: at an apex the AI line runs close to the inside edge.
 -- Water on the road in steps of 0.25 (with some hysteresis so it doesn't flap on a boundary), and the file key
--- for the line computed with it: puddles gather at the sides, so the wetter it is the more room the line keeps
--- from the track edges.
+-- for the line computed with it. The edges are slippery when wet (measured: within ~0.75 m of the edge the
+-- tyres slip 2-3 times more, see NOTAS.md), so the wetter it is the more the line keeps away from them: the
+-- distance between the tyres and the edge goes from `edge` (dry) to `wetClear` (fully wet), never below `edge`.
 function PAL.wetStep()
   local x = math.min(1, math.max(0, modelInputs and modelInputs.water or 0)) * 4
   if PAL.wetCur and math.abs(x - PAL.wetCur[1]) < 0.7 then return PAL.wetCur[1] end
   return math.floor(x + 0.5)
 end
+function PAL.wetClearAt(step)
+  return S.edge + math.max(0, S.wetClear - S.edge) * step / 4
+end
+-- The key holds the distance itself (in 5 cm), so a change of `wetClear` or `edge` finds or builds its own line,
+-- and with wetClear at or below edge a wet road keeps the dry line.
 function PAL.wetKey(step)
-  if step <= 0 then return '' end
-  return string.format('_w%d_%d', step, math.floor(S.wetEdge * 4 + 0.5))
+  if step <= 0 or PAL.wetClearAt(step) <= S.edge + 1e-6 then return '' end
+  return string.format('_c%d', math.floor(PAL.wetClearAt(step) * 20 + 0.5))
 end
 
 function readSides()
@@ -1348,7 +1354,7 @@ function readSides()
   Log.write('info', string.format('track %s: %d points, edges found, left edge on the %s side (votes %d)',
     baseKey, N, leftIsPlus and '+' or '-', votes))
 
-  local half = (model and model.info.halfWidth or 1.0) + S.edge + S.wetEdge * wetStep / 4
+  local half = (model and model.info.halfWidth or 1.0) + PAL.wetClearAt(wetStep)   -- centre to outer tyre edge + room
   for i = 1, N do
     local l = math.min(15, math.max(0, raw[i][1]))
     local r = math.min(15, math.max(0, raw[i][2]))
@@ -1590,7 +1596,7 @@ function PAL.rewet()
   local step = PAL.wetStep()
   if PAL.wetKey(step) == PAL.wetCur[2] or now - (PAL.wetAt or -99) < 20 then return end
   PAL.wetAt = now
-  Log.write('info', string.format('water level changed: line for step %d of 4 (%.1f m extra from the edges)', step, S.wetEdge * step / 4))
+  Log.write('info', string.format('water level changed: line for step %d of 4 (%.2f m between the tyres and the edges)', step, PAL.wetClearAt(step)))
   opt.run, opt.running, opt.co = (opt.run or 0) + 1, false, nil      -- drop any tuning in progress: it was for the old limits
   readSides()
   opt.line, opt.stage = loadLine()
@@ -2678,7 +2684,7 @@ local function tuning()
     slider('aero', 'Downforce', 0.0, 2.0, '%.2fx', 'profile')
   end
   slider('wetLoss', 'Wet grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
-  slider('wetEdge', 'Wet: room from the edges', 0.0, 3.0, '%.1f m')
+  slider('wetClear', 'Wet: distance from the edges', 0.0, 3.0, '%.1f m')
   slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
   slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
   hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
