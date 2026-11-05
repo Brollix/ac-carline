@@ -2293,7 +2293,9 @@ local function buildMapLayout(w, h)
   local scale = math.min((w - pad * 2) / sx, (h - pad * 2) / sz)
   local ox = (w - sx * scale) / 2
   local oy = (h - sz * scale) / 2
-  local function pr(i) return ox + (MX[i] - mapMinX) * scale, oy + (mapMaxZ - MZ[i]) * scale end
+  -- both axes flipped (x too, not only z): the game's own map has z pointing down, so flipping only z drew the
+  -- track as a mirror image of it
+  local function pr(i) return ox + (mapMaxX - MX[i]) * scale, oy + (mapMaxZ - MZ[i]) * scale end
 
   local stride = math.max(3, math.floor(N / 450))
   local TS = {}
