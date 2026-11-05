@@ -4,6 +4,17 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## 0.7.0: learning that ignores traffic, and a fix for the learned acceleration
+
+| Area | Change |
+|---|---|
+| **Learning with traffic** | With another car on track (AI included) a pass no longer changes corner speed, the braking factor or the off/spin penalty: a slipstream makes a pass look faster than the car is. Your own line and the lateral limits keep learning, and clean passes still count. The window says when it is skipping. A switch in Drive, **Learn speed only when alone on track**, turns this off |
+| **Learned acceleration** | It moves both ways now and stays within 15% of what the car's data says. Before, one lucky run (a slipstream, a downhill) stuck for good and made the exits look faster than the car is |
+| **Game's ideal line** | CarLine sends the game's `IDEAL_LINE` command (the binding in `cfg\controls.ini`, key **I** by default; it was documented as Ctrl+I by mistake) instead of trying four guessed names, and logs what came back |
+| **Diagnostics** | A surface probe (switch in the diagnostics block of Look, off by default) writes the physics surface across the track every 30 m to `probe.log`, next to the rain numbers, to find out whether the track data says where puddles gather |
+
+---
+
 ## 0.6.1: gear to drop to and a wet line that avoids the edges
 
 | Area | Change |

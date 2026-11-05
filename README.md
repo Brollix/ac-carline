@@ -89,7 +89,7 @@ Both are saved per car and track. From the line's curvature and the car model it
 
 ### 3. It keeps up with the session
 
-Tyre compound, fuel, brake bias, ABS, track grip and wing angles are followed live. It also watches the g-forces the car really holds: if the car does more than its data predicts, the model is raised for that car and saved. On top of that, every corner learns from your passes: a clean pass faster than the target moves its brake point later, going off moves it earlier.
+Tyre compound, fuel, brake bias, ABS, track grip and wing angles are followed live. It also watches the g-forces the car really holds: if the car does more than its data predicts, the model is raised for that car and saved. On top of that, every corner learns from your passes: a clean pass faster than the target moves its brake point later, going off moves it earlier. With other cars on track the speed doesn't learn (a slipstream makes a pass look faster than it is), but your line and the lateral limits still do.
 
 ### 4. Night
 
@@ -110,12 +110,12 @@ On a dry road none of this applies.
 
 | Tab | What's in it |
 |---|---|
-| **Drive** | Show the line, brake point marker on/off, turn off the game's ideal line, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
+| **Drive** | Show the line, brake point marker on/off, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
 | **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
 | **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, reset and the track map |
 | **About** | Version, author and Discord for feedback |
 
-The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it.
+The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it (or there are other cars on track).
 
 **Margins** (in Car tuning): 1.00 = on the limit. If it warns too late, lower the margin; too early, raise it.
 

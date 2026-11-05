@@ -1,4 +1,4 @@
-CARLINE v0.6.1 - Racing line computed from your car's data
+CARLINE v0.7.0 - Racing line computed from your car's data
 =========================================================
 
 A dynamic racing line for Assetto Corsa. Instead of guessing how much grip
@@ -23,7 +23,10 @@ another CPU core and updates it when done. Saved per car and track.
 While you drive, it watches the g-forces the car really holds. If the car
 does more than its data predicts, the model is raised (per car, saved).
 On top of that, per-corner learning fine-tunes each corner: clean faster
-passes move the brake point later, going off moves it earlier.
+passes move the brake point later, going off moves it earlier. With other
+cars on track the speed doesn't learn (a slipstream makes a pass look faster
+than it is); your line and the lateral limits still do. A switch in Drive
+turns this off.
 
 REQUIREMENTS
 - Content Manager + Custom Shaders Patch (CSP).

@@ -13,7 +13,7 @@ App Lua de CSP para Assetto Corsa: racing line calculada con los datos del auto.
   - `test-modelo.bat f1_2025_a525 ks_mazda_miata` → esos autos.
   - `test-modelo.bat raw <auto> <archivo>` → muestra un archivo de datos del auto (desencripta `data.acd`).
   - `test-modelo.bat check` → chequeo de sintaxis de los `.lua`.
-  - `test-modelo.bat smoke <auto>` → corre la app entera con un CSP simulado en una pista falsa (rectas, horquilla, curva rápida), 3 vueltas, cambio de cubiertas a mitad. Sirve para encontrar errores antes de probar en el juego.
+  - `test-modelo.bat smoke <auto>` → corre la app entera con un CSP simulado en una pista falsa (rectas, horquilla, curva rápida), 3 vueltas, cambio de cubiertas a mitad. Sirve para encontrar errores antes de probar en el juego. Variables: `CARLINE_CARS=2` (otro auto en pista: la velocidad no debe aprender), `CARLINE_PROBE=1` (prende la sonda), `CARLINE_WET=<agua>` (agua desde el inicio) y `CARLINE_WET_LATER=<agua>` (cambia el agua en el cuadro 900).
 - `tools\` → `CarModelTester.cs` (lee los datos con AcTools del CM y corre Lua con MoonSharp), `harness.lua` (imita `ac.INIConfig` y `ac.DataLUT11` de CSP), `smoke.lua`.
 
 ## Cómo calcula
@@ -65,3 +65,10 @@ App Lua de CSP para Assetto Corsa: racing line calculada con los datos del auto.
 - **Agarre en vivo (`PAL.trackSlip`):** `ndSlip` de las 4 ruedas > 1.5 (o angulo entre el auto y su velocidad > 25 grados) durante 0.15 s baja el multiplicador 5% (una vez por deslizamiento, piso 0.6); si el auto sostiene mas g laterales que `latAcc(v)` sin deslizar, sube hasta 10%/s (tope 1.3). Solo con agua en el asfalto. Cada cambio queda en `carline.log`.
 - **Compuestos del Aston Martin GT3 evo:** el mod define la goma de lluvia con el mismo mu que la slick (1.75), asi que la diferencia en mojado sale solo del recorte por agua.
 - **`carline.log`** guarda cada 5 s las condiciones (agarre, humedad, agua, cielo, brillo, hora) cuando cambia algo; sirve para ajustar los umbrales manejando.
+
+## Tráfico, aceleración y sonda (v0.7.0)
+
+- **Aprendizaje con tráfico (`S.soloOnly`, prendido por defecto):** `PAL.othersOnTrack()` cuenta los otros autos que no están en boxes (IA incluida; `sim.carsCount`, medio segundo de caché). Si hay alguno durante un pase (`pass.traffic`, también si aparece a mitad de la curva), el pase no cambia la velocidad: ni el aprendizaje provisional del ápice, ni `c.mult`/`c.bmult` al terminar, ni el castigo por salirse o girar. `judgeLine` (línea propia, límites laterales) sigue corriendo y los pases limpios se siguen contando. Con tráfico de IA casi siempre prendido, la velocidad casi no aprende: es a propósito, se apaga en Drive.
+- **Aceleración aprendida (`ACCL`):** antes solo subía; ahora sigue al auto en los dos sentidos y no pasa de 1.15 × `model.accel(v)`. La calibración por auto (`calib_*.txt`) sigue siendo solo de subida, como se describe arriba.
+- **Línea ideal del juego:** el comando es `IDEAL_LINE` (sección de `cfg\controls.ini`; la tecla por defecto es I, sin modificador). Se manda hasta 3 veces cada 2 s mientras siga prendida, y el log dice qué devolvió.
+- **Banda de agua en los bordes:** sigue siendo estática (`wetEdge`, 1 m con la pista totalmente mojada). Los archivos de la pista no traen datos de agua (`rainWater` es un número global); CSP da `require('shared/sim/surfaces').raycastDetailed(pos, dir, largo)` con la superficie bajo un punto (tipo, agarre, `dirtAdditive`, si es pista válida). La sonda (`S.probe`, bloque de diagnóstico de Look, apagada por defecto) lo lee cada 30 m a lo ancho de la pista y lo guarda en `probe.log` junto con `rainWater`/`rainWetness`: manejando la misma vuelta en seco y en lluvia se ve si el borde mojado se distingue. Si no, el camino es aprender por telemetría dónde pierde agarre el auto.
