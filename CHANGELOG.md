@@ -4,7 +4,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased (0.7.2): the wet grip can come back up, the line follows the road's banking and a storm is not night
+## 0.7.2: the wet grip can come back up, the line follows the road's banking and a storm is not night
 
 | Area | Change |
 |---|---|
