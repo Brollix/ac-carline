@@ -399,3 +399,21 @@ if nightMin or nightMax then
   if nightMin and shown < nightMin then error('night test: ' .. shown .. '% is below ' .. nightMin) end
   if nightMax and shown > nightMax then error('night test: ' .. shown .. '% is above ' .. nightMax) end
 end
+
+-- learning: what is learned on a wet road is kept apart from the dry one (the dry values say nothing about rain)
+do
+  local dry, wetSaves = 0, 0
+  for _, p in ipairs(__paths or {}) do
+    if p:find('learn_') then
+      if p:find('_wet') then wetSaves = wetSaves + 1 else dry = dry + 1 end
+    end
+  end
+  local later = tonumber(os.getenv and os.getenv('CARLINE_WET_LATER') or '')
+  if wet >= 0.3 and not later and dry > 0 then
+    error('wet learning: ' .. dry .. ' learning saves went to the dry file on a wet road')
+  end
+  if wet >= 0.3 and not later and wetSaves == 0 then error('wet learning: nothing was saved to the wet file') end
+  if wet < 0.125 and later and later >= 0.3 and (dry == 0 or wetSaves == 0) then
+    error(string.format('wet learning: the water came mid-run, but the saves are %d dry and %d wet (both expected)', dry, wetSaves))
+  end
+end
