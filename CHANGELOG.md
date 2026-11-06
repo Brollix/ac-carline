@@ -4,10 +4,12 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased (0.7.2): the wet grip can come back up, and the wet line follows the water
+## Unreleased (0.7.2): the wet grip can come back up, the line follows the road's banking and a storm is not night
 
 | Area | Change |
 |---|---|
+| **Banking** | On a banked or cambered road the line stayed parallel to the horizon instead of tilting with the road. The strip is now laid on the road: when the track loads the app measures how much the road slopes under every point and the two sides of the strip follow it |
+| **Night in a storm** | A storm at midday is as dark as a night sky, so the line was drawn at night brightness (burnt to white) with heavy rain. With water on the road and the clock between 10:00 and 15:00, only a much blacker sky counts as night now. Dry roads and night rain are unchanged. If the line is still too bright in a storm at dusk or dawn, lower **Night brightness** |
 | **Live wet grip** | The grip the app learns on a wet road could only go down: each slide took 5% off (down to 60%) and nothing ever gave it back, so after a few slides the markers stayed too cautious for the rest of the session, and the bonus for a car that holds more grip than predicted never worked either. A bug swallowed by a protected call stopped the recovery from running; it does now |
 | **Wet line** | When the water level changed (rain starting or stopping), the line for the new level was never loaded or computed and the old one stayed on screen. It is now, as the 0.6.1 notes say |
 
