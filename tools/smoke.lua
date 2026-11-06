@@ -81,9 +81,23 @@ _G.ac = {
   INIConfig = { carData = function(_, name) return parseIni(readFile(name), readFile) end },
   DataLUT11 = { carData = function(_, name) return parseLut(readFile(name)) end },
 }
-_G.physics = { raycastTrack = function() return -1 end }
+-- CARLINE_BANK=<metres> makes the fake road wavy across z, so the line has banking to follow: the surface is at
+-- y = BANK * sin(0.04 * z), a slope of up to 0.04 * BANK per metre (the app reads it with rays 1.5 m to each side
+-- of every point; BANK=3 gives 0.12). A plain tilted plane would leave the rays' reach a few metres in, and a
+-- shorter wave would change the slope between the AI line and the line a few metres away from it, which real
+-- banking, tied to the position along the track, does not do.
+local BANK = tonumber(os.getenv and os.getenv('CARLINE_BANK') or '0') or 0
+local function roadY(z) return BANK * math.sin(0.04 * z) end
+_G.physics = { raycastTrack = function(origin)
+  if BANK == 0 then return -1 end
+  return origin.y - roadY(origin.z)
+end }
 local circles = 0   -- brake markers drawn this frame
-_G.render = setmetatable({ quad = function() end, circle = function() circles = circles + 1 end }, { __index = function() return stub end })
+local bankQuads, bankCapture = {}, false
+_G.render = setmetatable({ quad = function(a, b)
+  -- the first two corners of the Line style's strip sit at the same distance along it, one on each side
+  if bankCapture then bankQuads[#bankQuads + 1] = { a.y, a.z, b.y, b.z } end
+end, circle = function() circles = circles + 1 end }, { __index = function() return stub end })
 local uiCalls, texts = 0, {}
 _G.ui = setmetatable({
   tabBar = function(_, f) f() end,
@@ -122,6 +136,7 @@ if not (os.getenv and os.getenv('CARLINE_FULL') == '1') then require('lineopt').
 dofile(__appDir .. '/CarLine.lua')
 if os.getenv and os.getenv('CARLINE_PROBE') == '1' then storage.probe = true end
 if os.getenv and os.getenv('CARLINE_MARKS') then storage.markCount = tonumber(os.getenv('CARLINE_MARKS')) or 1 end
+if BANK ~= 0 then storage.style, storage.lineW, storage.waveH = 3, 3.0, 0 end   -- a wide flat strip (Line style)
 
 -- drive: speed follows 97% of whatever the line allows, so it brakes and accelerates like a driver would
 local dt = 0.1
@@ -139,6 +154,7 @@ windowMain(dt)
 
 local vMin, vMax, brakeCalls, laps, last = 1e9, 0, 0, 0, 0
 local v = 30
+bankCapture = BANK ~= 0
 for f = 1, 1500 do
   -- speed the line would allow just ahead
   car.splinePosition = (car.splinePosition + v * dt / TRACK_LEN) % 1
@@ -146,6 +162,7 @@ for f = 1, 1500 do
   last = car.splinePosition
   car.position = pointAt(car.splinePosition)
   car.speedKmh = v * 3.6
+  bankCapture = BANK ~= 0 and f % 50 == 0      -- a sample of the frames is plenty
   frame()
   if f % 300 == 0 then windowMain(dt); windowHud(dt) end
   if f == 900 and os.getenv and os.getenv('CARLINE_WET_LATER') then sim.rainWater = tonumber(os.getenv('CARLINE_WET_LATER')) or 0 end   -- the water level changes mid-run
@@ -169,6 +186,7 @@ for f = 1, 1500 do
   end
   if v > 80 then v = 80 end
 end
+bankCapture = false
 
 -- every style, standing up and flat, and its settings panel
 for style = 1, 4 do
@@ -231,4 +249,22 @@ if os.getenv and os.getenv('CARLINE_WET_LATER') and tonumber(os.getenv('CARLINE_
   local step = math.floor(tonumber(os.getenv('CARLINE_WET_LATER')) * 4 + 0.5)   -- the start water is dry or at another step
   for _, p in ipairs(__paths or {}) do if p:find('line_.*_w' .. step .. '_') then saved = true end end
   if not saved then error('water level change: no line was saved for the new level (PAL.rewet failed)') end
+end
+
+-- banking: on a tilted road the strip must lie on the road. Its two side corners are at the same distance along
+-- the line, so their height difference has to be the road's between them. Only strips across a real tilt
+-- count, and the slope is measured over a few metres, so it may be off by a third; a flat strip is off by all of it.
+if BANK ~= 0 then
+  local good, tilted = 0, 0
+  for _, q in ipairs(bankQuads) do
+    local expected = roadY(q[4]) - roadY(q[2])        -- height the road gains between the two corners
+    if math.abs(expected) > 0.1 then
+      tilted = tilted + 1
+      if math.abs((q[3] - q[1]) - expected) < 0.35 * math.abs(expected) + 0.03 then good = good + 1 end
+    end
+  end
+  print(string.format('    banking %.2f: %d strips drawn, %d across a tilt, %d%% of those lie on the road', BANK, #bankQuads, tilted,
+    tilted > 0 and math.floor(100 * good / tilted) or 0))
+  if tilted < 100 then error('banking test: too few strips across a tilt to mean anything') end
+  if good < 0.95 * tilted then error('banking: the drawn line does not follow the road\'s banking (PAL.gradX / SY)') end
 end
