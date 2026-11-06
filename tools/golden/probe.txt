@@ -1,4 +1,6 @@
-OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 674, most brake markers at once 1
+    window: 66 lines, text hash 491448171
+    HUD: 2 lines, text hash 663644299
+OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 742, most brake markers at once 1
     C2 traffic  6.70 s (+0.20 vs best)
     C1     133    +0%   +0m   2.50s  0.00 -0.95  3/3  
     C2      84    +0%   +0m   6.50s -0.13 -2.06  4/4  

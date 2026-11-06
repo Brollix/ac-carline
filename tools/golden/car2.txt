@@ -1,4 +1,6 @@
-OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 590, most brake markers at once 3
+    window: 58 lines, text hash 594715362
+    HUD: 1 lines, text hash 990461302
+OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 649, most brake markers at once 3
     C1 clean  6.70 s (+0.20 vs best)
     C1     120    +0%   +0m   6.50s -0.13 +1.31  4/4  
     C2     122    +0%   +0m   6.50s  0.00 +1.34  3/3  

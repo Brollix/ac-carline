@@ -250,6 +250,23 @@ for style = 1, 4 do
 end
 storage.style = 4
 
+-- the text of the main window (the mocked tab bar draws every tab) and of the HUD: how many lines and a checksum,
+-- so a window that changes without anyone noticing shows up in the golden photo
+local function textHash(list)
+  local h = 0
+  for _, line in ipairs(list) do
+    for i = 1, #line do h = (h * 31 + line:byte(i)) % 1000000007 end
+    h = (h * 31 + 10) % 1000000007
+  end
+  return h
+end
+texts = {}
+windowMain(dt)
+print(string.format('    window: %d lines, text hash %d', #texts, textHash(texts)))
+texts = {}
+windowHud(dt)
+print(string.format('    HUD: %d lines, text hash %d', #texts, textHash(texts)))
+
 -- one brake marker at a time by default, however many corners are in view
 if maxMarks > storage.markCount then error('brake markers drawn at once: ' .. maxMarks .. ' (setting ' .. storage.markCount .. ')') end
 print(string.format('OK  %s: %d laps, speed %.0f-%.0f km/h, ui lines drawn %d, most brake markers at once %d', carId, laps, vMin * 3.6, vMax * 3.6, uiCalls, maxMarks))
