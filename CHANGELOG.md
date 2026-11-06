@@ -4,7 +4,9 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased: the wet line keeps a measured distance from the edges
+## Unreleased (0.8.0): the app in modules, and a wet line that keeps a measured distance from the edges
+
+*Includes everything in 0.7.2 and 0.7.3 below (the same work, in the module layout).*
 
 | Area | Change |
 |---|---|
@@ -12,6 +14,35 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | **Settings hint** | The compact **CarLine HUD** window now says, in one small line, that the settings are in the **CarLine** window of the apps bar. It goes away for good the first time that window is opened |
 | **Diagnostics** | A wet edge test (switch in the closed **Diagnostics** section, off by default) writes how much the tyres slip by distance to the edge and by lateral g to `wetedge_c<distance>_<time>.log`, to repeat the measurement with another car or track |
 | **Under the hood** | The app is no longer one 2,900-line file: the log, the saved options and the shared state, and the window, are modules (`cl_log.lua`, `cl_cfg.lua`, `cl_state.lua`, `ui\core.lua`, `ui\tabs.lua`). Nothing changes in what it does; the window modules live in the new `ui` folder, which the zip and `install.bat` copy |
+
+---
+
+## Unreleased (0.7.3): a line that knows the road, the walls and what the tyres can do at once
+
+| Area | Change |
+|---|---|
+| **Braking while turning** | The speed profile gave the car its full braking (and full traction) while it was still turning near its limit, so in a left-right sequence the marker for the second corner came while the car was still leaning on the first one, and it slid, ABS or not. Now braking and acceleration only get what turning leaves free (the friction circle). Brake markers in linked corners come earlier and the speeds there are lower |
+| **Calibration per speed** | When the car did more than its data predicts, the whole model was raised by the best ratio seen at any speed (up to x1.30), so a fast corner with downforce made slow corners ask for 2 g. It is now kept per 10 km/h and only raises the speeds where the car really did more. The old calibration file is ignored |
+| **Hills, compressions and banking** | The road was flat for the model. Now a compression (Eau Rouge) adds grip and a crest takes it away, a slope helps or hurts braking and acceleration, and a road banked towards the inside of a turn adds grip (off-camber takes it away). Heights come from the AI line and the banking from the road under each point; both checked against replays |
+| **Walls** | On street circuits the track's edge data can reach past the wall, so the line ran almost under it. A ray along the road finds walls before (or just past) the edge, and the line keeps 0.5 m from them (**wallClear**) instead of the 0.2 m kept from a painted edge |
+| **A smoother, faster line** | The optimizer moves the line with smooth curves instead of bumps that joined into S bends, and never clips them at the edges: no more zig-zags (worst kink 0.86 m to 0.19 m at Miami) and 0.1 to 0.2 s faster. After it, a second, slower pass runs in the background (never in the game's thread) and gains up to 0.6 s more. Saved lines are computed again |
+| **Tyres and air** | The model now follows the game's tyre temperature grip and the car's own wear curve, and the air density from the temperature and pressure (cold air: more downforce and more drag). Shown in the `conditions` line of `carline.log` |
+| **Corners from the car** | Corner detection used a fixed 240 km/h: it now uses the car's own top speed. The braking zone of each corner is the distance the car really needs to brake from top speed to that corner, not a fixed 250 m |
+| **Crashes** | A hit against a wall or a car now counts as a bad pass, and the car is watched for 150 m after the corner: a crash, an off or a spin just after it takes back what the pass taught, lowers the corner a little and stops it learning upward for two clean passes |
+| **Lift corners** | Where you keep lifting off at top speed without braking, and the model had full throttle, two laps at the same place add a corner with the speed you carry |
+
+---
+
+## 0.7.2: the wet grip can come back up, the line follows the road's banking and a storm is not night
+
+| Area | Change |
+|---|---|
+| **Learning in the rain** | What the app learns per corner (carried speed up to x1.5, braking, your best lap and line) was one set per car and track, so what was learned in the dry was applied on a wet road too: on Monza 66 the first two corners went into the rain with +26% and +33% on their speed, and the brake markers came far too late. Wet (water step 1 or more) and dry are now learned in separate files (`learn_..._wet.txt`): the first laps in the rain start from the car model with nothing learned, and the dry files are kept as they were. The set switches by itself when the rain starts or stops |
+| **Laps map** | The track map in Laps was a mirror image of the game's own map (only one axis was flipped). Both are flipped now. The track is still turned so its longest side is horizontal, so the orientation is not the game's, only the handedness |
+| **Banking** | On a banked or cambered road the line stayed parallel to the horizon instead of tilting with the road. The strip is now laid on the road: when the track loads the app measures how much the road slopes under every point and the two sides of the strip follow it |
+| **Night in a storm** | A storm at midday is as dark as a night sky, so the line was drawn at night brightness (burnt to white) with heavy rain. With water on the road and the clock between 10:00 and 15:00, only a much blacker sky counts as night now. Dry roads and night rain are unchanged. If the line is still too bright in a storm at dusk or dawn, lower **Night brightness** |
+| **Live wet grip** | The grip the app learns on a wet road could only go down: each slide took 5% off (down to 60%) and nothing ever gave it back, so after a few slides the markers stayed too cautious for the rest of the session, and the bonus for a car that holds more grip than predicted never worked either. A bug swallowed by a protected call stopped the recovery from running; it does now |
+| **Wet line** | When the water level changed (rain starting or stopping), the line for the new level was never loaded or computed and the old one stayed on screen. It is now, as the 0.6.1 notes say |
 
 ---
 
