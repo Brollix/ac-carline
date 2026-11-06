@@ -17,7 +17,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased (0.7.3): a line that knows the road, the walls and what the tyres can do at once
+## 0.7.3: a line that knows the road, the walls and what the tyres can do at once
 
 | Area | Change |
 |---|---|
@@ -30,6 +30,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | **Corners from the car** | Corner detection used a fixed 240 km/h: it now uses the car's own top speed. The braking zone of each corner is the distance the car really needs to brake from top speed to that corner, not a fixed 250 m |
 | **Crashes** | A hit against a wall or a car now counts as a bad pass, and the car is watched for 150 m after the corner: a crash, an off or a spin just after it takes back what the pass taught, lowers the corner a little and stops it learning upward for two clean passes |
 | **Lift corners** | Where you keep lifting off at top speed without braking, and the model had full throttle, two laps at the same place add a corner with the speed you carry |
+| **No stutter** | Nothing is recomputed while you drive: what a corner teaches, a lift corner, the lap confirmed, a new best lap and changes of the tyres, fuel, air or calibration wait until the car is stopped, in the pits or paused, and are applied then. The line is computed when the track loads and during the lap only compares your speed with it. Recomputing at corners had caused hundreds of slow frames per session in the first build of this version (one of them ended in a crash) |
 
 ---
 
