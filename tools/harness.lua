@@ -92,6 +92,24 @@ local function cornerKmh(model, r)
   return lo * 3.6
 end
 
+-- Text dump of a car's model for tools\ref (Python reference optimizer): one line of info, then the
+-- lateral / braking / acceleration limits (m/s^2) at 0, 1, 2... m/s, exactly what lineopt.lua gets.
+function exportCar(carId)
+  local function readFile(name) return __readCarData(carId, name) end
+  local src = {
+    ini = function(name) return parseIni(readFile(name), readFile) end,
+    lut = function(name) return parseLut(readFile(name)) end,
+  }
+  local model, err = M.build(src, {})
+  if not model then return nil, err end
+  local out = { string.format('car %s mass %.1f compound %s halfWidth %.3f vTop %.2f', carId, model.info.mass,
+    tostring(model.info.compound):gsub('%s', '_'), model.info.halfWidth, model.vTop) }
+  for i = 0, math.floor(420 / 3.6) + 1 do
+    out[#out + 1] = string.format('%d %.5f %.5f %.5f', i, model.lat(i), model.brake(i), model.accel(i))
+  end
+  return table.concat(out, '\n')
+end
+
 local printedHeader = false
 function runCar(carId)
   local function readFile(name) return __readCarData(carId, name) end
