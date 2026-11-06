@@ -97,7 +97,10 @@ _G.ui = setmetatable({
   text = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
   textColored = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
 }, { __index = function() return stub end })
-_G.io = { save = function(path, text) if tostring(path):find('line_') then _G.__savedLine = text end
+_G.io = { save = function(path, text)
+  _G.__paths = _G.__paths or {}
+  _G.__paths[#_G.__paths + 1] = tostring(path)
+  if tostring(path):find('line_') then _G.__savedLine = text end
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
   if tostring(path):find('probe.log') then _G.__probeLog = text end
   if tostring(path):find('wetedge_') then _G.__edgeLog = text end
@@ -134,7 +137,7 @@ end
 -- The __ names are the smoke test's own optional outputs.
 do
   local writable = { windowMain = true, windowHud = true, draw3D = true }
-  local optional = { __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true }
+  local optional = { __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true, __paths = true }
   setmetatable(_G, {
     __index = function(_, k)
       if optional[k] then return nil end
@@ -324,5 +327,17 @@ if wet > 0 then
   -- the fake car holds more lateral g than the wet model predicts without sliding: live grip must go up
   if not (__carlineLog and __carlineLog:find('grip bonus on a wet road', 1, true)) then
     error('wet road: the live grip never went up (PAL.trackSlip does not reach its non-sliding branch)')
+  end
+end
+if os.getenv and os.getenv('CARLINE_WET_LATER') and tonumber(os.getenv('CARLINE_WET_LATER')) > 0 then
+  -- the water level changed mid-run: the line for the new level must be built and saved under its own key
+  -- (the key holds the distance from the edges, so a second level means a second line_*.txt)
+  local seen, names = {}, {}
+  for _, p in ipairs(__paths or {}) do
+    local name = p:find('line_') and p:match('[^/\\]+$')
+    if name and not seen[name] then seen[name] = true names[#names + 1] = name end
+  end
+  if #names < 2 then
+    error('water level change: no line was saved for the new level (PAL.rewet failed); lines saved: ' .. table.concat(names, ', '))
   end
 end

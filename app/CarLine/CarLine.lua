@@ -1442,6 +1442,7 @@ local function loadLine()
   if #n ~= St.N then return nil end
   return n, stage ~= '' and stage or 'refined'
 end
+PAL.loadLine = loadLine      -- PAL.rewet is outside this block and needs it
 
 -- Track and car limits for lineopt (plain tables, so they can go to a background worker)
 local function optimizerInput(start)
@@ -1586,7 +1587,7 @@ function PAL.rewet()
   Log.write('info', string.format('water level changed: line for step %d of 4 (%.2f m between the tyres and the edges)', step, PAL.wetClearAt(step)))
   opt.run, opt.running, opt.co = (opt.run or 0) + 1, false, nil      -- drop any tuning in progress: it was for the old limits
   readSides()
-  opt.line, opt.stage = loadLine()
+  opt.line, opt.stage = PAL.loadLine()
   finishTrack(opt.line)
   if not opt.line or opt.stage ~= 'refined' then startOptimizer() else opt.status = 'loaded' end
 end
