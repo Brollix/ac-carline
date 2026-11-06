@@ -1922,7 +1922,19 @@ local function updateNight()
       PAL.sky = lum
       PAL.skyMax = math.max(PAL.skyMax or 0.2186, lum)
       local l = math.log10(math.max(lum / PAL.skyMax, 1e-5))
-      n = math.min(1, math.max(0, (-0.3 - l) / 0.92))
+      -- A storm at midday is as dark as a night sky (0.0096 against 0.0083 measured), so on its own the sky
+      -- would call it night and the line would be drawn at night brightness, burnt to white. With water on the
+      -- road and the clock saying it is day (10:00 to 15:00, the sun is up whatever the clouds do) the range
+      -- moves down by up to a decade: only a much blacker sky counts as night. Any other hour is untouched, so
+      -- a night with rain keeps its night brightness.
+      local shift = 0
+      local clock = field(sim, 'timeTotalSeconds')
+      if type(clock) == 'number' then
+        local hour = (clock / 3600) % 24
+        local water = field(sim, 'rainWater')
+        if hour >= 10 and hour <= 15 and type(water) == 'number' then shift = math.min(1, math.max(0, water * 5)) end
+      end
+      n = math.min(1, math.max(0, (-0.3 - shift - l) / 0.92))
     else
       local ok, deg = pcall(ac.getSunPitchAngle)
       if not ok or type(deg) ~= 'number' then return end
