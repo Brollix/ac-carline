@@ -44,7 +44,7 @@ local OWN_MAX_DEV = 1.5         -- within this many metres of the AI line = "on 
 local GM = St.GM
 local BX, BY, BZ = {}, {}, {}
 local FX, FY, FZ = {}, {}, {}
-local SX, SZ = {}, {}
+local SX, SY, SZ = {}, {}, {}      -- sideways direction; SY = height gained per metre towards +sideways (banking)
 local ANG = {}
 local Q1, Q2, Q3, Q4 = vec3(), vec3(), vec3(), vec3()
 local PAL = St.pal
@@ -137,6 +137,9 @@ local function buildGeometry()
     BX[i], BY[i], BZ[i] = a.x, a.y + S.height, a.z
     FX[i], FY[i], FZ[i] = dx / l3, dy / l3, dz / l3
     SX[i], SZ[i] = dz / lh, -dx / lh
+    -- banking: the road's slope towards this point's own +sideways side (capped at 0.5 = 27 degrees)
+    local gx, gz = PAL.gradX, PAL.gradZ
+    SY[i] = gx and math.max(-0.5, math.min(0.5, gx[i] * SX[i] + gz[i] * SZ[i])) or 0
     ANG[i] = ANG[i] or 0
   end
 end
@@ -1138,6 +1141,31 @@ local function sampleTrack()
     local lh = math.max(1e-4, math.sqrt(dx * dx + dz * dz))
     SAXA[i], SAZA[i] = dz / lh, -dx / lh
   end
+
+  -- Slope of the road under every AI line point: how much higher it gets per metre going towards +x and +z (four
+  -- rays, 1.5 m to each side along both world axes), averaged over 5 points so a bump or a kerb doesn't tilt
+  -- the line. buildGeometry projects it on each point's own sideways direction, which gives the banking the
+  -- strip has to follow (the line can point a few degrees off the AI line, so it is not measured across the AI
+  -- line itself). The drawing uses it to lay the strip on the road instead of flat against the horizon.
+  local function surfaceY(p)
+    local ok, hit = pcall(physics.raycastTrack, p + vec3(0, 3, 0), down, 8)
+    if ok and type(hit) == 'number' and hit >= 0 then return p.y + 3 - hit end
+    return nil
+  end
+  local rgx, rgz = {}, {}
+  for i = 1, St.N do
+    local p = PA[i]
+    local x1, x2 = surfaceY(p + vec3(-1.5, 0, 0)), surfaceY(p + vec3(1.5, 0, 0))
+    local z1, z2 = surfaceY(p + vec3(0, 0, -1.5)), surfaceY(p + vec3(0, 0, 1.5))
+    rgx[i] = (x1 and x2) and (x2 - x1) / 3 or 0
+    rgz[i] = (z1 and z2) and (z2 - z1) / 3 or 0
+  end
+  PAL.gradX, PAL.gradZ = {}, {}
+  for i = 1, St.N do
+    local sx, sz = 0, 0
+    for d = -2, 2 do sx, sz = sx + rgx[idx(i + d)], sz + rgz[idx(i + d)] end
+    PAL.gradX[i], PAL.gradZ[i] = sx / 5, sz / 5
+  end
 end
 
 -- Surface probe (Diagnostics tab). Every 30 m of track, casts rays down across the track and writes the physics
@@ -1850,14 +1878,14 @@ do
 local function place(q, j, s, f, ca, sa)
   local fc = f * ca
   q.x = BX[j] + SX[j] * s + FX[j] * fc
-  q.y = BY[j] + FY[j] * fc + math.max(0, f) * sa
+  q.y = BY[j] + SY[j] * s + FY[j] * fc + math.max(0, f) * sa
   q.z = BZ[j] + SZ[j] * s + FZ[j] * fc
 end
 
 -- Same as place, but with a plain height above the line point (h) and no tilt
 local function placeAt(q, j, s, f, h)
   q.x = BX[j] + SX[j] * s + FX[j] * f
-  q.y = BY[j] + FY[j] * f + h
+  q.y = BY[j] + SY[j] * s + FY[j] * f + h
   q.z = BZ[j] + SZ[j] * s + FZ[j] * f
 end
 

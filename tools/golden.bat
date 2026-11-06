@@ -4,7 +4,8 @@ rem with the reference saved in tools\golden\. A stage of the modularization mus
 rem Usage: tools\golden.bat            compare with the golden photo (fails if there are differences)
 rem        tools\golden.bat update     save the current output as the golden photo (only if a change of behaviour is intended)
 rem        tools\golden.bat perf       microbenchmark of update and draw3D (3 rounds of 1500 frames, best round)
-rem Scenarios: solo (one car), car2 (another car, 3 markers), wet (water that changes mid-run + edge test), probe (surface probe + other cars).
+rem Scenarios: solo (one car), car2 (another car, 3 markers), wet (water that changes mid-run + edge test), probe (surface probe + other cars),
+rem bank (a wavy road and the Line style: the strips must lie on it).
 
 setlocal
 set "ROOT=%~dp0.."
@@ -26,13 +27,14 @@ if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%GOLD%" mkdir "%GOLD%"
 del /q "%OUT%\*" 2>nul
 
-rem the four scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
+rem the five scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
 set "CARLINE_MARKS="
 set "CARLINE_WET="
 set "CARLINE_WET_LATER="
 set "CARLINE_EDGE="
 set "CARLINE_PROBE="
 set "CARLINE_CARS="
+set "CARLINE_BANK="
 call :launch solo ks_mazda_miata
 set CARLINE_MARKS=3
 call :launch car2 f1_2025_rb21B
@@ -49,12 +51,16 @@ set CARLINE_CARS=2
 call :launch probe ks_mazda_miata
 set "CARLINE_PROBE="
 set "CARLINE_CARS="
+set CARLINE_BANK=3
+call :launch bank ks_mazda_miata
+set "CARLINE_BANK="
 
 :wait
 if not exist "%OUT%\solo.done" goto :sleep
 if not exist "%OUT%\car2.done" goto :sleep
 if not exist "%OUT%\wet.done" goto :sleep
 if not exist "%OUT%\probe.done" goto :sleep
+if not exist "%OUT%\bank.done" goto :sleep
 goto :compare
 :sleep
 ping -n 3 127.0.0.1 >nul
@@ -62,7 +68,7 @@ goto :wait
 
 :compare
 set "BAD=0"
-for %%n in (solo car2 wet probe) do (
+for %%n in (solo car2 wet probe bank) do (
     if /i "%~1"=="update" (
         copy /y "%OUT%\%%n.txt" "%GOLD%\%%n.txt" >nul
         echo saved     %%n
@@ -71,7 +77,7 @@ for %%n in (solo car2 wet probe) do (
     )
 )
 rem a smoke run that died with an error is not "same" either: it shows because the OK line is missing
-for %%n in (solo car2 wet probe) do (
+for %%n in (solo car2 wet probe bank) do (
     findstr /b /c:"OK  " "%OUT%\%%n.txt" >nul || (echo FAILED    %%n: no OK line, see %OUT%\%%n.txt & set "BAD=1")
 )
 exit /b %BAD%
