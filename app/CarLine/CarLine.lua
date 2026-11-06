@@ -232,8 +232,37 @@ end
 -- withAccel also limits how fast the car can accelerate out of corners.
 -- gs scales grip and braking (used to estimate the uncertainty).
 -- Braking and acceleration only get what turning leaves free at each point (PAL.circle).
+-- The car's limits at 0, 1, 2 ... m/s for one profile: lateral, braking and acceleration, read by linear interpolation.
+-- latAcc / brakeAcc / accelAt go through the model, the per-speed calibration and the learned acceleration on every
+-- call, and the profile called them about half a million times: 30-60 ms in one frame, at every corner's apex (the
+-- learning recomputes the profile there), and the car twitched mid-corner. Built once per profile: about 360 calls.
+local PT = { lat = {}, brk = {}, acc = {} }
+local function buildTables()
+  local top = math.floor(VCAP) + 2
+  for k = 0, top do PT.lat[k], PT.brk[k], PT.acc[k] = latAcc(k), brakeAcc(k), accelAt(k) end
+  PT.top = top
+end
+local function lk(t, v)
+  if v <= 0 then return t[0] end
+  local i = math.floor(v)
+  if i >= PT.top then return t[PT.top] end
+  return t[i] + (t[i + 1] - t[i]) * (v - i)
+end
+local function cornerSpeedT(k, mult, add)
+  local cap = (usingCar() and St.model and St.model.vWetCap) or VCAP
+  if cap > VCAP then cap = VCAP end
+  if lk(PT.lat, cap) * mult + add >= k * cap * cap then return cap end
+  local lo, hi = 0, cap
+  for _ = 1, 22 do
+    local mid = (lo + hi) * 0.5
+    if lk(PT.lat, mid) * mult + add >= k * mid * mid then lo = mid else hi = mid end
+  end
+  return lo
+end
+
 local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   gs = gs or 1
+  buildTables()
   -- vertical shape of the road (PAL.verticalShape): extra load in a compression, less on a crest, and the slope
   local KV, SN, XS = PAL.KV or {}, PAL.SN or {}, PAL.XS or {}
   local function gmAt(i) return (useGM and (GM[i] or 1) or 1) * gs end
@@ -252,20 +281,21 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
       bank[i] = 0
     end
   end
+  local lat0, brk0 = PT.lat[0], PT.brk[0]
   local function latAt(i, v)
     local m = sf * gmAt(i)
-    return latAcc(v) * m + latAcc(0) * m / G * v * v * (KV[i] or 0) + bank[i]
+    return lk(PT.lat, v) * m + lat0 * m / G * v * v * (KV[i] or 0) + bank[i]
   end
   for i = 1, St.N do
     local m = sf * gmAt(i)
-    local vmax = PAL.cornerSpeedAdd(kk[i] - latAcc(0) * m / G * (KV[i] or 0), m, bank[i])
+    local vmax = cornerSpeedT(kk[i] - lat0 * m / G * (KV[i] or 0), m, bank[i])
     vt[i] = vmax
     vp[i] = vmax
   end
   for _ = 1, 2 do
     for i = St.N, 1, -1 do
       local nv = vp[idx(i + 1)]
-      local tyre = sb * gs * (brakeAcc(nv) + brakeAcc(0) / G * nv * nv * (KV[i] or 0)) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
+      local tyre = sb * gs * (lk(PT.brk, nv) + brk0 / G * nv * nv * (KV[i] or 0)) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
       local a = math.max(0.1, tyre * PAL.circle(kk[i], nv, latAt(i, nv)) + G * (SN[i] or 0))
       local lim = math.sqrt(nv * nv + 2 * a * dd[i])
       if lim < vp[i] then vp[i] = lim end
@@ -276,7 +306,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
       for i = 1, St.N do
         local pv = vp[i]
         local j = idx(i + 1)
-        local a = accelAt(pv) * PAL.circle(kk[i], pv, latAt(i, pv)) - G * (SN[i] or 0)
+        local a = lk(PT.acc, pv) * PAL.circle(kk[i], pv, latAt(i, pv)) - G * (SN[i] or 0)
         local lim = math.sqrt(math.max(0, pv * pv + 2 * a * dd[i]))
         if lim < vp[j] then vp[j] = lim end
       end
@@ -292,8 +322,16 @@ end
 
 -- Drawn line (with learning) + AI line at the limit (for the virtual time)
 local function computeProfile()
+  local t0 = os.clock()
   profileInto(VT, VP, K, D, S.safety, S.brakeSafety, true)
   profileInto(VTA, VPA, KA, DA, 1.0, 1.0, true, true)
+  local ms = (os.clock() - t0) * 1000
+  if ms > 15 and os.clock() - (PAL.slowAt or -99) > 30 then
+    PAL.slowAt = os.clock()
+    Log.write('info', string.format('speed profile took %.0f ms (two laps)', ms))
+  end
+  if not PAL.uncertDirty then return end
+  PAL.uncertDirty = false
   St.aiLapT = lapTimeOf(VPA, DA)
   -- uncertainty: same lap with grip/braking 7% lower and higher
   profileInto(TMPT, TMPP, KA, DA, 1.0, 1.0, true, true, 0.93)
@@ -308,7 +346,18 @@ local function profileBase()
   profileInto(VTB, VPB, KA, DA, S.safety, S.brakeSafety, false)
 end
 
+-- A profile asked for while driving (the learning at a corner's apex, a sector crossed, the model rebuilt) waits for
+-- a calm moment: less than 0.5 g sideways, or 3 s at most. Done at once it took 30-60 ms in one frame in the middle of
+-- the corner (CSP logged hundreds of slow frames in a session) and the car twitched; one of those ended in a crash.
+-- full = the model or the calibration changed: the base profile and the uncertainty laps too.
+function PAL.later(full)
+  PAL.laterAt = PAL.laterAt or os.clock()
+  if full then PAL.laterFull = true end
+end
+
+PAL.uncertDirty = true
 local function recomputeAll()
+  PAL.uncertDirty = true
   computeProfile()
   profileBase()
 end
@@ -429,8 +478,15 @@ local function liveInputs(car)
       end
     end
   end
-  o.tyreTemp = tn > 0 and math.floor(tm / tn * 50 + 0.5) / 50 or 1
-  o.tyreKm = kn > 0 and math.floor(km / kn + 0.5) or 0
+  -- Each change rebuilds the model and recomputes every profile (~50 ms in a frame: CSP logged it as a slow script), and
+  -- the temperature multiplier hovers around any step, so it only moves when it is 4% away from the value in use (then
+  -- to the nearest 5%), and the wear distance in 5 km steps.
+  local tNow = tn > 0 and tm / tn or 1
+  if not PAL.tyreTempUsed or math.abs(tNow - PAL.tyreTempUsed) >= 0.04 then
+    PAL.tyreTempUsed = math.floor(tNow * 20 + 0.5) / 20
+  end
+  o.tyreTemp = PAL.tyreTempUsed
+  o.tyreKm = kn > 0 and math.floor(km / kn / 5) * 5 or 0
   -- Air density from the air temperature and the pressure where the car is (p / (R T)): cold or low air is denser,
   -- with more downforce and more drag. In steps of 1%.
   local T = field(sim, 'ambientTemperature')
@@ -1270,8 +1326,7 @@ local function trackLearning(car)
         local ds = fwdSteps(prevCi, s)
         if ds >= 1 and ds <= d then
           if LRN.advance(St.pass and St.pass.c, LRN.sectorStep(#spl)) then
-            applyGM()
-            computeProfile()
+            PAL.later()
           end
           break
         end
@@ -1309,8 +1364,7 @@ local function trackLearning(car)
         local changed = LRN.provisional(St.pass.c, St.pass)
         local adv = #LRN.splits() == 0 and LRN.advance(St.pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
-          applyGM()
-          computeProfile()
+          PAL.later()
           if changed then setMsg(string.format('C%d: line updated (provisional)', St.pass.c.id)) end
         end
       end
@@ -2199,7 +2253,16 @@ local function update(dt)
         calCheckTime = now
         if applyCalibration() then changed = true end
       end
-      if changed then recomputeAll() end
+      if changed then PAL.later(true) end
+    end
+    if PAL.laterAt then
+      local a = field(car, 'acceleration')
+      if (a and math.abs(a.x) or 0) < 0.5 or os.clock() - PAL.laterAt > 3 then
+        local full = PAL.laterFull
+        PAL.laterAt, PAL.laterFull = nil, nil
+        applyGM()
+        if full then recomputeAll() else computeProfile() end
+      end
     end
     -- your best lap (from the game)
     local bl = field(car, 'bestLapTimeMs')

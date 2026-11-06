@@ -1,10 +1,10 @@
-    window: 60 lines, text hash 624168754
+    window: 60 lines, text hash 474061655
     HUD: 2 lines, text hash 170618768
 OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 675, most brake markers at once 1
     C2 clean  5.70 s (+0.10 vs best)
     C1     143   +50%  +29m   2.20s  0.00 -0.87  3/3  
-    C2      92   +41%  +14m   5.60s -0.07 -0.71  4/4  
-    C3      92   +37%   +5m   5.50s -0.07 -0.82  3/3  
+    C2      92   +41%  +13m   5.60s -0.07 -0.71  4/4  
+    C3      92   +37%   +7m   5.50s -0.07 -0.82  3/3  
     C1
     C2
     C3
@@ -16,10 +16,10 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 675, most brake ma
     log: [info] smooth line in <time>: lap 65.339 s (AI line 66.778 s)
     log: [info] line tuned (main thread) in <time>: lap 65.339 s, 204 control points
     log: [gear] C2: marker 2 (line apex 88 km/h, 6251 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
-    log: [gear] C3: marker 2 (line apex 88 km/h, 6261 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
+    log: [gear] C3: marker 2 (line apex 88 km/h, 6259 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [gear] C1: marker 4 (line apex 131 km/h, 4923 rpm) | you: min 179 km/h, in gear nil | model at your min: 5 (5487 rpm)
     log: [gear] C2: marker 2 (line apex 90 km/h, 6396 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.970 (wet tyre false), aquaplaning from
-    log: [gear] C3: marker 2 (line apex 92 km/h, 6531 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
+    log: [gear] C3: marker 2 (line apex 92 km/h, 6528 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [gear] C1: marker 5 (line apex 143 km/h, 4372 rpm) | you: min 179 km/h, in gear nil | model at your min: 5 (5487 rpm)
     log: [gear] C2: marker 2 (line apex 92 km/h, 6531 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
