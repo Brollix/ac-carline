@@ -55,6 +55,27 @@ static class CarModelTester {
             return 0;
         }
 
+        if (args.Length >= 5 && args[2] == "export") {
+            // Dumps a car's model tables (lat/brake/accel per m/s) to a text file for tools\ref
+            var exp = new Script(CoreModules.Preset_Complete);
+            exp.Globals["__readCarData"] = (Func<string, string, string>)ReadCarData;
+            exp.Globals["__appDir"] = appDir.Replace('\\', '/');
+            var harnessPath = Path.Combine(Path.GetDirectoryName(typeof(CarModelTester).Assembly.Location), "..", "harness.lua");
+            try {
+                exp.DoString(File.ReadAllText(harnessPath), null, "harness.lua");
+                var res = exp.Call(exp.Globals.Get("exportCar"), args[3]);
+                if (res.IsNil() || res.Type != DataType.String) {
+                    Console.WriteLine("ERROR  " + args[3] + ": car model not built");
+                    return 3;
+                }
+                File.WriteAllText(args[4], res.String);
+            } catch (InterpreterException e) {
+                Console.WriteLine("Lua error: " + e.DecoratedMessage);
+                return 2;
+            }
+            return 0;
+        }
+
         if (args.Length >= 3 && args[2] == "check") {
             // Syntax check of every .lua file in the app (MoonSharp parses Lua 5.2, close enough to CSP's LuaJIT)
             var failed = 0;

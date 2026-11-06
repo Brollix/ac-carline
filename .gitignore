@@ -1,5 +1,8 @@
 tools/bin/
+tools/ref/.venv/
+tools/ref/cache/
 app/CarLine/learn_*.txt
 app/CarLine/calib_*.txt
 dist/
 DISTRIBUCION.json
+tools/ref/__pycache__/
