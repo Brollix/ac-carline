@@ -214,6 +214,11 @@ for _, s in ipairs(texts) do if s:find('Settings:') then error('HUD: the setting
 
 local vMin, vMax, brakeCalls, laps, last = 1e9, 0, 0, 0, 0
 local v = 30
+-- CARLINE_LIFT=1: the driver comes off the throttle at the same stretch of the first straight on every lap, where the
+-- model has the car at full throttle: after two laps it must become a corner. CARLINE_CRASH=1: from the second lap on,
+-- the car hits the wall inside the hairpin: that pass must count as a crash.
+local LIFT = os.getenv and os.getenv('CARLINE_LIFT') == '1'
+local CRASH = os.getenv and os.getenv('CARLINE_CRASH') == '1'
 bankCapture = BANK ~= 0
 for f = 1, 1500 do
   -- speed the line would allow just ahead
@@ -222,6 +227,16 @@ for f = 1, 1500 do
   last = car.splinePosition
   car.position = pointAt(car.splinePosition)
   car.speedKmh = v * 3.6
+  local sTrack = car.splinePosition * TRACK_LEN
+  if LIFT then
+    local lifting = sTrack > 300 and sTrack < 420
+    car.gas, car.brake = lifting and 0.4 or 1, 0
+    if lifting then v = v - 1.5 * 9.81 * dt end
+  end
+  if CRASH and laps >= 1 then
+    local hit = sTrack > 700 and sTrack < 712
+    car.collidedWith, car.collisionDepth = hit and 0 or -1, hit and 0.3 or 0
+  end
   bankCapture = BANK ~= 0 and f % 50 == 0      -- a sample of the frames is plenty
   frame()
   if f % 300 == 0 then windowMain(dt); windowHud(dt) end
@@ -344,6 +359,13 @@ if __carlineLog then
     if l:find('%[info%]') then print('    log: ' .. norm(l):sub(1, 160)) end
     if l:find('%[gear%]') then print('    log: ' .. norm(l):sub(1, 230)) end
   end
+end
+
+if LIFT and not (__carlineLog and __carlineLog:find('lift corner learned', 1, true)) then
+  error('lift corners: the repeated lift on the straight never became a corner')
+end
+if CRASH and not (__carlineLog and __carlineLog:find('crash in the corner', 1, true)) then
+  error('crash: a hit inside the corner was not counted (collidedWith / collisionDepth)')
 end
 
 -- the app swallows errors raised inside its protected calls, so the wet-road parts that fail silently are

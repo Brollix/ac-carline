@@ -14,7 +14,7 @@
 --   M.run(input, "refine", n, report)  fastest line for the car, starting from offsets n (slow, background)
 --                                      -> offsets, lap time at the start, lap time of the result, control points
 -- report(fraction, status) is called now and then (to show progress or to yield).
--- Optional o = { iters, steps, sweeps } overrides M.ITERS, M.STEPS and M.SWEEPS (quick passes, tests).
+-- Optional o = { iters, steps, sweeps, tol, lmin } overrides M.ITERS, M.STEPS, M.SWEEPS, M.TOL and M.LMIN.
 
 local M = {}
 
@@ -30,6 +30,11 @@ M.LEVEL_ITERS = { 120, 80, 40, 20, 10 } -- passes at each level (coarse ones are
 M.ITERS = 100                           -- o.iters scales LEVEL_ITERS (100 = as listed)
 M.STEPS = { 0.8, 0.4, 0.2, 0.1 }   -- sideways nudges tried in the fastest-line stage (m)
 M.SWEEPS = 2
+-- A second, slower pass run in the background after the normal one (CarLine.lua: startRefine(line, true)): 3x finer control points,
+-- more and smaller nudges, more sweeps. Measured with tools/ref/reference.py (BMW M4 GT3): the normal pass leaves
+-- 0.4-0.8% of the lap (Spa 1.1 s, Laguna Seca, Imola and Miami about 0.45 s); this one gets nearly all of it back, in
+-- about 6-10x the time.
+M.HEAVY = { tol = 0.015, lmin = 3, sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
 M.BACK = 400        -- m of track before a change whose speeds are recomputed (braking reaches back)
 M.FWD = 900         -- m after it (acceleration reaches further)
 
@@ -52,19 +57,48 @@ function M.run(inp, mode, n0, report, o)
     return t[i + 1] + (t[i + 2] - t[i + 1]) * f
   end
   local function clampN(j, v) return v < LO[j] and LO[j] or v > HI[j] and HI[j] or v end
+  -- Vertical shape of the road (optional inputs, per point): kv = vertical curvature (1/m, + in a compression, where
+  -- the road pushes the car up and the tyres carry more than its weight) and sn = slope (sine, + uphill). Extra load
+  -- v^2 * kv adds grip at the car's mechanical rate (its grip at 0 m/s per g); a slope helps or hurts braking and
+  -- acceleration by g * sn. Without these the road was flat: Eau Rouge (2.6 g of compression) got a brake marker.
+  -- xs = cross slope (rise per metre towards the + side, from the road normal): banking towards the inside of a turn
+  -- adds g * sin(angle) of lateral capacity, an off-camber turn takes it away (BANK, per point, from the line's turn).
+  local KV, SN, XS = inp.kv, inp.sn, inp.xs
+  local BANK = {}
+  local G0 = 9.81
+  local MU, MUB = look(LAT, 0) / G0, look(BRK, 0) / G0
+  local function kvAt(j) return KV and KV[j] or 0 end
+  local function snAt(j) return SN and SN[j] or 0 end
+  local K = {}
+  -- friction circle: braking / traction left free while turning (same as PAL.circle in CarLine.lua)
+  local function circ(j, v)
+    local lat = look(LAT, v) + MU * v * v * kvAt(j) + (BANK[j] or 0)
+    if lat <= 0 then return 0 end
+    local r = K[j] * v * v / lat
+    if r >= 1 then return 0 end
+    return sqrt(1 - r * r)
+  end
+  local function brakeAt(j, v)
+    return max(0.1, (look(BRK, v) + MUB * v * v * kvAt(j)) * circ(j, v) + G0 * snAt(j))
+  end
+  local function accelAt(j, v)
+    return look(ACC, v) * circ(j, v) - G0 * snAt(j)
+  end
 
-  local function cornerSpeed(k)
-    if look(LAT, VCAP) >= k * VCAP * VCAP then return VCAP end
+  -- highest speed where the grip covers the curvature at point j (a compression lowers the curvature the tyres feel)
+  local function cornerSpeed(j)
+    local k, add = K[j] - MU * kvAt(j), BANK[j] or 0
+    if k <= 0 or look(LAT, VCAP) + add >= k * VCAP * VCAP then return VCAP end
     local lo, hi = 0, VCAP
     for _ = 1, 22 do
       local mid = (lo + hi) * 0.5
-      if look(LAT, mid) >= k * mid * mid then lo = mid else hi = mid end
+      if look(LAT, mid) + add >= k * mid * mid then lo = mid else hi = mid end
     end
     return lo
   end
 
   local n = {}
-  local X, Z, D, RAW, K, VT, VP = {}, {}, {}, {}, {}, {}, {}
+  local X, Z, D, RAW, VT, VP = {}, {}, {}, {}, {}, {}
   local W = max(2, floor(8 / STEP + 0.5))     -- curvature window, same as the app
 
   local function pos(j)
@@ -83,6 +117,12 @@ function M.run(inp, mode, n0, report, o)
     local cross = math.abs(abx * acz - abz * acx)
     local den = sqrt(abx * abx + abz * abz) * sqrt(bcx * bcx + bcz * bcz) * sqrt(acx * acx + acz * acz)
     RAW[i] = den > 1e-6 and (2 * cross / den) or 0
+    if XS then
+      local side = ((X[a] + X[c]) * 0.5 - X[i]) * SX[i] + ((Z[a] + Z[c]) * 0.5 - Z[i]) * SZ[i]
+      local turn = side > 0 and 1 or (side < 0 and -1 or 0)
+      local x = XS[i]
+      BANK[i] = -G0 * turn * x / sqrt(1 + x * x)
+    end
   end
   local function smoothCurv(i)
     local s = 0
@@ -94,16 +134,16 @@ function M.run(inp, mode, n0, report, o)
   local function full()
     for j = 1, N do pos(j) end
     for j = 1, N do dist(j) rawCurv(j) end
-    for j = 1, N do smoothCurv(j) VT[j] = cornerSpeed(K[j]) VP[j] = VT[j] end
+    for j = 1, N do smoothCurv(j) VT[j] = cornerSpeed(j) VP[j] = VT[j] end
     for _ = 1, 2 do
       for i = N, 1, -1 do
         local nv = VP[idx(i + 1)]
-        local lim = sqrt(nv * nv + 2 * look(BRK, nv) * D[i])
+        local lim = sqrt(nv * nv + 2 * brakeAt(i, nv) * D[i])
         if lim < VP[i] then VP[i] = lim end
       end
       for i = 1, N do
         local pv, j = VP[i], idx(i + 1)
-        local lim = sqrt(pv * pv + 2 * look(ACC, pv) * D[i])
+        local lim = sqrt(max(0, pv * pv + 2 * accelAt(i, pv) * D[i]))
         if lim < VP[j] then VP[j] = lim end
       end
     end
@@ -164,10 +204,11 @@ function M.run(inp, mode, n0, report, o)
   while p <= N do
     CPS[#CPS + 1] = p
     local L = M.LMAX
+    local TOL, LMIN = o.tol or M.TOL, o.lmin or M.LMIN
     for _ = 1, 6 do
       local kmax = 1e-6
       for o = 0, floor(L / STEP) do kmax = max(kmax, K[idx(p + o)]) end
-      local L2 = min(M.LMAX, max(M.LMIN, sqrt(8 * M.TOL / kmax)))
+      local L2 = min(M.LMAX, max(LMIN, sqrt(8 * TOL / kmax)))
       if L2 >= L then break end
       L = L2
     end
@@ -175,24 +216,60 @@ function M.run(inp, mode, n0, report, o)
   end
   local NC = #CPS
 
-  -- 3) fastest line for this car: nudge one control point at a time (the line between control points
-  --    follows a cosine blend), recompute speeds only around the change, keep it if the lap gets faster
+  -- 3) fastest line for this car: nudge one control point at a time, recompute speeds only around the change, keep
+  --    it if the lap gets faster. A nudge adds one cubic B-spline (on the control points as knots) to the line: it is
+  --    smooth up to the curvature, and spans the two control points on each side. The cosine bump used before had zero
+  --    slope at every control point, so neighbouring nudges of opposite sign made S bends (a zig-zag the 16 m
+  --    curvature window cannot see; Miami: kinks of 0.86 m between points 2 m apart). A nudge is never clamped to the
+  --    edges either (a clamp is a kink): it is shortened to what fits, and skipped if less than a quarter fits.
   local backPts, fwdPts = floor(M.BACK / STEP), floor(M.FWD / STEP)
   local localMode = NC >= 4 and (backPts + fwdPts) * 1.5 < N
   local old = { n = {}, D = {}, RAW = {}, K = {}, VT = {}, VP = {} }
 
   local function fwdSteps(a, b) return (b - a) % N end
 
+  -- cubic B-spline basis on the knots U[0..4], at x (Cox-de Boor)
+  local BS = {}
+  local function bspline(x, U)
+    for i = 0, 3 do BS[i] = (x >= U[i] and x < U[i + 1]) and 1 or 0 end
+    for p = 1, 3 do
+      for i = 0, 3 - p do
+        local l = U[i + p] > U[i] and (x - U[i]) / (U[i + p] - U[i]) * BS[i] or 0
+        local r = U[i + p + 1] > U[i + 1] and (U[i + p + 1] - x) / (U[i + p + 1] - U[i + 1]) * BS[i + 1] or 0
+        BS[i] = l + r
+      end
+    end
+    return BS[0]
+  end
+
   local steps, sweeps = o.steps or M.STEPS, o.sweeps or M.SWEEPS
   local total, done = #steps * sweeps * NC, 0
+  local useSpline = NC >= 5
+  local U, Wt = {}, {}
   for _, h in ipairs(steps) do
     for _ = 1, sweeps do
       for c = 1, NC do
-        local cPrev, cMe, cNext = CPS[((c - 2) % NC) + 1], CPS[c], CPS[(c % NC) + 1]
-        local spanA, spanB = fwdSteps(cPrev, cMe), fwdSteps(cMe, cNext)
+        -- the bump of this control point: its support (from c0, span points) and its weight at each point
+        local c0, span
+        if useSpline then
+          c0 = CPS[((c - 3) % NC) + 1]
+          U[0] = 0
+          for q = 1, 4 do U[q] = U[q - 1] + fwdSteps(CPS[((c + q - 4) % NC) + 1], CPS[((c + q - 3) % NC) + 1]) end
+          span = U[4]
+          local peak = bspline(U[2], U)
+          for t = 1, span - 1 do Wt[t] = bspline(t, U) / peak end
+        else
+          c0 = CPS[((c - 2) % NC) + 1]
+          local spanA, spanB = fwdSteps(c0, CPS[c]), fwdSteps(CPS[c], CPS[(c % NC) + 1])
+          span = spanA + spanB
+          for t = 1, span - 1 do
+            if t <= spanA then Wt[t] = 0.5 - 0.5 * math.cos(math.pi * t / spanA)
+            else Wt[t] = 0.5 + 0.5 * math.cos(math.pi * (t - spanA) / spanB) end
+          end
+        end
         for _, sgn in ipairs({ 1, -1 }) do
           -- range of changed points, and of everything that depends on them
-          local a0, a1 = cPrev, cPrev + spanA + spanB              -- n changes in (a0, a1)
+          local a0, a1 = c0, c0 + span                              -- n changes in (a0, a1)
           local e0 = a0 - 2 * W - backPts
           local e1 = a1 + 2 * W + fwdPts
           if not localMode then e0, e1 = 1, N end
@@ -204,23 +281,33 @@ function M.run(inp, mode, n0, report, o)
           end
           local oldT = 0
           for t = 0, eLen do local j = idx(e0 + t) oldT = oldT + D[j] / max(1, VP[j]) end
-          -- nudge
-          for t = 1, spanA + spanB - 1 do
-            local j = idx(cPrev + t)
-            local w
-            if t <= spanA then w = 0.5 - 0.5 * math.cos(math.pi * t / spanA)
-            else w = 0.5 + 0.5 * math.cos(math.pi * (t - spanA) / spanB) end
-            n[j] = clampN(j, n[j] + sgn * h * w)
+          -- the largest nudge up to h that keeps every point of the bump inside the edges
+          local hEff = h
+          for t = 1, span - 1 do
+            local j, w = idx(c0 + t), Wt[t]
+            if w > 1e-6 then
+              local room = sgn > 0 and (HI[j] - n[j]) or (n[j] - LO[j])
+              if room < hEff * w then hEff = max(0, room / w) end
+            end
+          end
+          local skip = hEff < 0.25 * h
+          if not skip then
+            for t = 1, span - 1 do
+              local j = idx(c0 + t)
+              n[j] = clampN(j, n[j] + sgn * hEff * Wt[t])
+            end
           end
           local newT
-          if localMode then
+          if skip then
+            newT = oldT
+          elseif localMode then
             for t = a0 - 1, a1 + 1 do pos(idx(t)) end
             for t = a0 - 2, a1 + 1 do dist(idx(t)) end
             for t = a0 - W, a1 + W do rawCurv(idx(t)) end
             for t = a0 - 2 * W, a1 + 2 * W do
               local j = idx(t)
               smoothCurv(j)
-              VT[j] = cornerSpeed(K[j])
+              VT[j] = cornerSpeed(j)
             end
             -- speeds over the window; its ends keep the speeds they had (the rest of the lap is unchanged)
             for t = 0, eLen do local j = idx(e0 + t) VP[j] = VT[j] end
@@ -229,14 +316,14 @@ function M.run(inp, mode, n0, report, o)
             for t = eLen - 1, 0, -1 do
               local j, nj = idx(e0 + t), idx(e0 + t + 1)
               local nv = VP[nj]
-              local lim = sqrt(nv * nv + 2 * look(BRK, nv) * D[j])
+              local lim = sqrt(nv * nv + 2 * brakeAt(j, nv) * D[j])
               if lim < VP[j] then VP[j] = lim end
             end
             VP[jStart] = min(VP[jStart], old.VP[0])
             for t = 0, eLen - 1 do
               local j, nj = idx(e0 + t), idx(e0 + t + 1)
               local pv = VP[j]
-              local lim = sqrt(pv * pv + 2 * look(ACC, pv) * D[j])
+              local lim = sqrt(max(0, pv * pv + 2 * accelAt(j, pv) * D[j]))
               if lim < VP[nj] then VP[nj] = lim end
             end
             newT = 0

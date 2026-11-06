@@ -156,7 +156,18 @@ function M.build(src, opts)
   local nm = (tf.name or ''):lower()
   info.wetTyre = nm:find('wet') ~= nil or nm:find('rain') ~= nil or nm:find('inter') ~= nil
   local wetCut = (opts.wetLoss or 0) * (opts.water or 0) * (info.wetTyre and 0.25 or 1)
-  local grip = clamp((opts.roadGrip or 1) * (1 - wetCut) * clamp(opts.live or 1, 0.6, 1.3), 0.3, 1.1)
+  -- tyre state: the game's temperature grip multiplier (opts.tyreTemp) and the car's own wear curve at the distance the
+  -- tyres have done (opts.tyreKm; WEAR_CURVE is in percent of grip, front and rear averaged)
+  local function wearAt(sec, km)
+    local v = lutGet(lutOf(tyres, sec, 'WEAR_CURVE'), km or 0, nil)
+    if not v then return 1 end
+    if v > 2 then v = v / 100 end
+    return clamp(v, 0.5, 1.05)
+  end
+  local wear = (wearAt('FRONT' .. suffix, opts.tyreKm) + wearAt('REAR' .. suffix, opts.tyreKm)) / 2
+  local tyreF = clamp(opts.tyreTemp or 1, 0.5, 1.1) * wear
+  info.tyreTemp, info.tyreWear = clamp(opts.tyreTemp or 1, 0.5, 1.1), wear
+  local grip = clamp((opts.roadGrip or 1) * (1 - wetCut) * clamp(opts.live or 1, 0.6, 1.3) * tyreF, 0.3, 1.1)
   info.gripUsed = grip
   -- Extra losses with water on the road, both zero on a dry road so nothing changes in good conditions:
 -- cornering loses more than braking, and grip falls with speed because the tyre starts riding on the water

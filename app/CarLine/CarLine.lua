@@ -150,15 +150,31 @@ local CAL = St.CAL   -- learned from the g-forces the car reaches (per car)
 
 local function usingCar() return St.model ~= nil end   -- grip, braking and acceleration always come from the car's data
 
+-- Calibration ratio at speed v (>= 1): how much more than the model the car was seen doing at that speed, kept per
+-- 10 km/h bucket t[b] (bucket b is centred at b + 0.5). Between two seen buckets it is interpolated; next to a single
+-- one it fades to 1 at the next bucket centre; where the car was never seen it is 1. A flat factor for every speed
+-- (what this used to be) took a high-speed reading and applied it to slow corners: 2 g of lateral grip at 60 km/h.
+function PAL.calRatio(t, v)
+  if not t then return 1 end
+  local u = v * 3.6 / 10 - 0.5
+  local i = math.floor(u)
+  local f = u - i
+  local ra, rb = t[i], t[i + 1]
+  if ra and rb then return ra + (rb - ra) * f end
+  if ra then return 1 + (ra - 1) * (1 - f) end
+  if rb then return 1 + (rb - 1) * f end
+  return 1
+end
+
 -- Max lateral acceleration (m/s^2) at a speed
 local function latAcc(v)
-  if usingCar() then return St.model.lat(v) * S.gripMult * CAL.lat end
+  if usingCar() then return St.model.lat(v) * S.gripMult * PAL.calRatio(CAL.latB, v) end
   return S.gripG * G + AERO_C * S.aero * v * v
 end
 
 -- Max braking deceleration (m/s^2) at a speed
 local function brakeAcc(v)
-  if usingCar() then return St.model.brake(v) * S.brakeMult * CAL.brake end
+  if usingCar() then return St.model.brake(v) * S.brakeMult * PAL.calRatio(CAL.brakeB, v) end
   return S.brakeG * G + AERO_C * S.aero * v * v
 end
 
@@ -186,22 +202,71 @@ local function cornerSpeed(k, mult)
   return lo
 end
 
+-- Friction circle: the share of the tyres' braking or traction left free while they also hold the car in a turn.
+-- Using a share r of the lateral grip leaves sqrt(1 - r^2) of the longitudinal one. Without it the profile asked for
+-- full braking while the car was still turning near its limit (a left-right sequence: braking for the second corner
+-- while still coming out of the first), and the car slid at the brake marker, ABS or not.
+-- k: curvature at the point, v: speed, latMax: lateral grip available there (m/s^2, with the same margins as the corner).
+function PAL.circle(k, v, latMax)
+  if latMax <= 0 then return 0 end
+  local r = k * v * v / latMax
+  if r >= 1 then return 0 end
+  return math.sqrt(1 - r * r)
+end
+
+-- cornerSpeed with an extra lateral acceleration that does not depend on speed (banking, m/s^2)
+function PAL.cornerSpeedAdd(k, mult, add)
+  local cap = (usingCar() and St.model and St.model.vWetCap) or VCAP
+  if cap > VCAP then cap = VCAP end
+  if latAcc(cap) * mult + add >= k * cap * cap then return cap end
+  local lo, hi = 0, cap
+  for _ = 1, 22 do
+    local mid = (lo + hi) * 0.5
+    if latAcc(mid) * mult + add >= k * mid * mid then lo = mid else hi = mid end
+  end
+  return lo
+end
+
 -- Max speed from curvature + braking ramp computed backwards.
 -- sf is the corner speed margin, sb the braking margin.
 -- withAccel also limits how fast the car can accelerate out of corners.
 -- gs scales grip and braking (used to estimate the uncertainty).
+-- Braking and acceleration only get what turning leaves free at each point (PAL.circle).
 local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   gs = gs or 1
+  -- vertical shape of the road (PAL.verticalShape): extra load in a compression, less on a crest, and the slope
+  local KV, SN, XS = PAL.KV or {}, PAL.SN or {}, PAL.XS or {}
+  local function gmAt(i) return (useGM and (GM[i] or 1) or 1) * gs end
+  -- banking: g * sin(angle) of the road tilted towards the inside of the turn (the turn read from the drawn line)
+  local bank = PAL.bankTmp or {}
+  PAL.bankTmp = bank
+  local w = math.max(2, math.floor(8 / STEP + 0.5))
   for i = 1, St.N do
-    local gm = (useGM and (GM[i] or 1) or 1) * gs
-    local vmax = cornerSpeed(kk[i], sf * gm)
+    local x = XS[i] or 0
+    if x ~= 0 and P[i] and PAL.SX then
+      local a, c = P[idx(i - w)], P[idx(i + w)]
+      local side = ((a.x + c.x) * 0.5 - P[i].x) * PAL.SX[i] + ((a.z + c.z) * 0.5 - P[i].z) * PAL.SZ[i]
+      local turn = side > 0 and 1 or (side < 0 and -1 or 0)
+      bank[i] = -G * turn * x / math.sqrt(1 + x * x)
+    else
+      bank[i] = 0
+    end
+  end
+  local function latAt(i, v)
+    local m = sf * gmAt(i)
+    return latAcc(v) * m + latAcc(0) * m / G * v * v * (KV[i] or 0) + bank[i]
+  end
+  for i = 1, St.N do
+    local m = sf * gmAt(i)
+    local vmax = PAL.cornerSpeedAdd(kk[i] - latAcc(0) * m / G * (KV[i] or 0), m, bank[i])
     vt[i] = vmax
     vp[i] = vmax
   end
   for _ = 1, 2 do
     for i = St.N, 1, -1 do
       local nv = vp[idx(i + 1)]
-      local a = sb * gs * brakeAcc(nv) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
+      local tyre = sb * gs * (brakeAcc(nv) + brakeAcc(0) / G * nv * nv * (KV[i] or 0)) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
+      local a = math.max(0.1, tyre * PAL.circle(kk[i], nv, latAt(i, nv)) + G * (SN[i] or 0))
       local lim = math.sqrt(nv * nv + 2 * a * dd[i])
       if lim < vp[i] then vp[i] = lim end
     end
@@ -211,7 +276,8 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
       for i = 1, St.N do
         local pv = vp[i]
         local j = idx(i + 1)
-        local lim = math.sqrt(pv * pv + 2 * accelAt(pv) * dd[i])
+        local a = accelAt(pv) * PAL.circle(kk[i], pv, latAt(i, pv)) - G * (SN[i] or 0)
+        local lim = math.sqrt(math.max(0, pv * pv + 2 * a * dd[i]))
         if lim < vp[j] then vp[j] = lim end
       end
     end
@@ -347,6 +413,32 @@ local function liveInputs(car)
     local ok, val = pcall(ac.getSetupSpinnerValue, 'WING_' .. i, -9999)
     if ok and type(val) == 'number' and val ~= -9999 then o.wingAngles[i] = val end
   end
+  -- Tyres: the game's own temperature grip multiplier of each wheel (StateWheel.temperatureMultiplier, the average of
+  -- the four) and the distance they have done (tyreVirtualKM, for the car's WEAR_CURVE). Cold tyres or worn ones grip
+  -- less and the model knew nothing of it. In steps of 2% and 1 km so the model is not rebuilt every frame.
+  local wh = field(car, 'wheels')
+  local tm, tn, km, kn = 0, 0, 0, 0
+  if wh then
+    for w = 0, 3 do
+      local okW, wt = pcall(function() return wh[w] end)
+      if okW and wt then
+        local m = field(wt, 'temperatureMultiplier')
+        if type(m) == 'number' and m > 0.3 and m < 1.5 then tm, tn = tm + m, tn + 1 end
+        local d = field(wt, 'tyreVirtualKM')
+        if type(d) == 'number' and d >= 0 then km, kn = km + d, kn + 1 end
+      end
+    end
+  end
+  o.tyreTemp = tn > 0 and math.floor(tm / tn * 50 + 0.5) / 50 or 1
+  o.tyreKm = kn > 0 and math.floor(km / kn + 0.5) or 0
+  -- Air density from the air temperature and the pressure where the car is (p / (R T)): cold or low air is denser,
+  -- with more downforce and more drag. In steps of 1%.
+  local T = field(sim, 'ambientTemperature')
+  if type(T) == 'number' and T > -40 and T < 60 then
+    local okP, pk = pcall(ac.getAirPressure, field(car, 'position'))
+    local pr = (okP and type(pk) == 'number' and pk > 50 and pk < 120) and pk or 101.325
+    o.airDensity = math.floor(pr * 1000 / (287.05 * (T + 273.15)) * 100 + 0.5) / 100
+  end
   return o
 end
 
@@ -355,8 +447,9 @@ local function inputsKey(o)
   for i = 0, 12 do
     if o.wingAngles[i] then w[#w + 1] = i .. '=' .. o.wingAngles[i] end
   end
-  return string.format('%s|%d|%.2f|%s|%.3f|%s|%.2f|%.2f|%.2f', tostring(o.compound), math.floor((o.fuel or 0) / 5),
-    o.brakeBias or 0, tostring(o.abs), o.roadGrip or 1, table.concat(w, ','), o.water or 0, o.wetLoss or 0, o.live or 1)
+  return string.format('%s|%d|%.2f|%s|%.3f|%s|%.2f|%.2f|%.2f|%.2f|%d|%.2f', tostring(o.compound), math.floor((o.fuel or 0) / 5),
+    o.brakeBias or 0, tostring(o.abs), o.roadGrip or 1, table.concat(w, ','), o.water or 0, o.wetLoss or 0, o.live or 1,
+    o.tyreTemp or 1, o.tyreKm or 0, o.airDensity or 1.225)
 end
 
 -- Returns true if the model changed (force: rebuild even if nothing changed)
@@ -392,23 +485,29 @@ end
 
 local function calPath() return dataFolder() .. '/calib_' .. sanitize(St.carId) .. '.txt' end
 
+-- calib_<car>.txt: "v2", then one row per seen speed bucket: L;<bucket>;<ratio> (lateral) or B;<bucket>;<ratio> (braking).
+-- The old file (two numbers, one factor for every speed) is ignored: it was the flat factor described at PAL.calRatio.
 function loadCalibration()
-  CAL.lat, CAL.brake = 1, 1
+  CAL.latB, CAL.brakeB = {}, {}
   SEEN_LAT, SEEN_BRK = {}, {}
   local text = readFile(calPath())
-  if text then
-    local a, b = text:match('([%d%.]+);([%d%.]+)')
-    CAL.lat = math.min(CAL_MAX, math.max(1, tonumber(a) or 1))
-    CAL.brake = math.min(CAL_MAX, math.max(1, tonumber(b) or 1))
+  if text and text:sub(1, 2) == 'v2' then
+    for kind, b, r in text:gmatch('([LB]);(%d+);([%d%.]+)') do
+      local ratio = math.min(CAL_MAX, math.max(1, tonumber(r) or 1))
+      if kind == 'L' then CAL.latB[tonumber(b)] = ratio else CAL.brakeB[tonumber(b)] = ratio end
+    end
   end
 end
 
 local function saveCalibration()
-  writeFile(calPath(), string.format('%.4f;%.4f', CAL.lat, CAL.brake))
+  local t = { 'v2' }
+  for b, r in pairs(CAL.latB or {}) do t[#t + 1] = string.format('L;%d;%.4f', b, r) end
+  for b, r in pairs(CAL.brakeB or {}) do t[#t + 1] = string.format('B;%d;%.4f', b, r) end
+  writeFile(calPath(), table.concat(t, '\n'))
 end
 
 function resetCalibration()
-  CAL.lat, CAL.brake = 1, 1
+  CAL.latB, CAL.brakeB = {}, {}
   SEEN_LAT, SEEN_BRK = {}, {}
   saveCalibration()
 end
@@ -432,24 +531,28 @@ function trackCalibration(car, dt)
   if brkF > (SEEN_BRK[b] or 0) and brkF < St.model.brake(St.v) * CAL_MAX then SEEN_BRK[b] = brkF end
 end
 
-local function seenRatio(seen, fn)
-  local best = 1
+-- Per speed bucket: what the car was seen doing against what the model says there. Only buckets where it did more.
+local function raiseBuckets(seen, fn, into)
+  local changed, top = false, 1
   for b, a in pairs(seen) do
     local m = fn((b + 0.5) * 10 / 3.6)
-    if m > 1 then best = math.max(best, a / m) end
+    if m > 1 then
+      local r = math.min(CAL_MAX, a / m)
+      if r > (into[b] or 1) + 0.01 then into[b], changed = r, true end
+      top = math.max(top, into[b] or 1)
+    end
   end
-  return math.min(CAL_MAX, best)
+  return changed, top
 end
 
--- Raises the model when the car does more than it predicts. Returns true if it changed.
+-- Raises the model, at the speeds where the car did more than it predicts. Returns true if it changed.
 function applyCalibration()
   if not St.model then return false end
-  local lat = math.max(CAL.lat, seenRatio(SEEN_LAT, St.model.lat))
-  local brake = math.max(CAL.brake, seenRatio(SEEN_BRK, St.model.brake))
-  if lat - CAL.lat < 0.01 and brake - CAL.brake < 0.01 then return false end
-  CAL.lat, CAL.brake = lat, brake
+  local cl, tl = raiseBuckets(SEEN_LAT, St.model.lat, CAL.latB)
+  local cb, tb = raiseBuckets(SEEN_BRK, St.model.brake, CAL.brakeB)
+  if not (cl or cb) then return false end
   saveCalibration()
-  setMsg(string.format('Car is stronger than its data: grip x%.2f, braking x%.2f', lat, brake))
+  setMsg(string.format('Car is stronger than its data at some speeds: grip up to x%.2f, braking up to x%.2f', tl, tb))
   return true
 end
 
@@ -517,6 +620,7 @@ local function serialize()
   t[#t + 1] = 'A;' .. string.format('%.2f', St.vTopSeen) .. ';' .. table.concat(acc, ',')
   t[#t + 1] = 'B;' .. string.format('%d', St.bestLapMs)
   for _, c in ipairs(St.CORN) do
+    if c.lift then t[#t + 1] = string.format('T;%d;%.3f', c.m, c.liftV or 0) end
     if c.own then
       local parts = {}
       for i2, o in ipairs(c.own) do parts[i2] = string.format('%.2f', o) end
@@ -596,44 +700,59 @@ local function resetLines()
 end
 
 local function loadLearning(suffix)
+  PAL.dropLiftCorners()
+  local text = readFile(learnPath(suffix))
+  if text and text:sub(1, #('N;' .. St.N)) == 'N;' .. St.N then
+    for m, v in text:gmatch('\nT;(%d+);([%d%.%-]+)') do PAL.addLiftCorner(tonumber(m), tonumber(v) or 0) end
+  end
   resetCorners()
-  local ok = deserialize(readFile(learnPath(suffix)))
+  local ok = deserialize(text)
   applyGM()
   applyLines()
   computeProfile()
   return ok
 end
 
-local function buildCorners()
-  St.CORN = {}
-  for i = 1, St.N do ZONE[i] = nil end
-  local win = math.floor(60 / STEP)
-  for i = 1, St.N do
-    local vi = VT[i]
-    if vi < 240 / 3.6 then
-      local isMin = true
-      for o = -win, win do
-        if o ~= 0 then
-          local vo = VT[idx(i + o)]
-          if vo < vi or (vo == vi and o < 0) then isMin = false break end
-        end
-      end
-      if isMin then
-        local before = 0
-        for o = 1, math.floor(300 / STEP) do
-          local vo = VT[idx(i - o)]
-          if vo > before then before = vo end
-        end
-        if before > vi * 1.12 then
-          St.CORN[#St.CORN + 1] = { m = i, mult = 1, bmult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = before,
-            bestT = 0, baseSum = 0, baseN = 0, lastT = 0,
-            ownT = 0, aiBestT = 0, useOwn = false, own = nil, ownStart = 0, aiVirtT = 0 }
-        end
-      end
-    end
+-- The car's own top speed: from its data (power, drag, gearing), else the fastest speed seen, else the table cap.
+-- A corner is a place where the car cannot hold this speed, whatever the car is.
+function PAL.topSpeed()
+  if usingCar() and St.model and St.model.vTop then return math.min(St.model.vTop, VCAP) end
+  if St.vTopSeen > 40 then return St.vTopSeen end
+  return VCAP
+end
+
+-- Metres the car needs to go from speed v1 down to v2 at full braking, or up from v1 to v2 at full throttle, from
+-- the car's own tables (1 m/s steps). The lengths of the corner zones come from these, so an F1 car and a road car
+-- get what each really needs, instead of the same number of metres.
+function PAL.brakeDist(v1, v2)
+  local d, v = 0, v1
+  while v > v2 + 1e-6 do
+    local nv = math.max(v2, v - 1)
+    d = d + (v * v - nv * nv) / (2 * math.max(1, S.brakeSafety * brakeAcc((v + nv) * 0.5)))
+    v = nv
   end
+  return d
+end
+
+function PAL.accelDist(v1, v2)
+  local d, v, guard = 0, v1, 0
+  while v < v2 - 1e-6 and guard < 400 do
+    local nv = math.min(v2, v + 1)
+    d = d + (nv * nv - v * v) / (2 * math.max(0.3, accelAt((v + nv) * 0.5)))
+    v, guard = nv, guard + 1
+  end
+  return d
+end
+
+-- Sorts the corners, numbers them and gives each its zone: it starts where the car must begin to brake from its top
+-- speed to this corner's speed, and ends after the same distance at most (or where the car is back to top speed).
+-- infL/infR: how far each side the corner keeps the speed within Cfg.INFLUENCE of its apex speed, no farther than
+-- the car needs to brake / accelerate through that change of speed.
+function PAL.layoutCorners()
   table.sort(St.CORN, function(a, b) return a.m < b.m end)
+  for i = 1, St.N do ZONE[i] = nil end
   local nC = #St.CORN
+  local vTop = PAL.topSpeed()
   local cum, acc = {}, 0
   for i = 1, St.N do cum[i] = acc acc = acc + D[i] end
   for id, c in ipairs(St.CORN) do
@@ -643,15 +762,78 @@ local function buildCorners()
     local nxt = St.CORN[(id % nC) + 1]
     local gapPrev = nC > 1 and fwdSteps(prev.m, c.m) or St.N
     local gapNext = nC > 1 and fwdSteps(c.m, nxt.m) or St.N
-    c.zsOff = math.min(math.floor(250 / STEP), math.floor(gapPrev / 2))
-    c.zeOff = math.min(math.floor(80 / STEP), math.floor(gapNext / 2) - 1)
-    local lim = VT[c.m] * 1.25
-    local maxW = math.floor(120 / STEP)
+    local vi = math.min(VT[c.m], vTop)
+    local wayIn = PAL.brakeDist(vTop, vi)
+    c.zsOff = math.max(1, math.min(math.ceil(wayIn / STEP), math.floor(gapPrev / 2)))
+    c.zeOff = math.max(1, math.min(math.ceil(math.min(PAL.accelDist(vi, vTop), wayIn) / STEP), math.floor(gapNext / 2) - 1))
+    local lim = math.min(vTop, VT[c.m] * Cfg.INFLUENCE)
+    local maxL = math.ceil(PAL.brakeDist(lim, vi) / STEP)
+    local maxR = math.ceil(PAL.accelDist(vi, lim) / STEP)
     c.infL, c.infR = 0, 0
-    while c.infL < maxW and VT[idx(c.m - c.infL - 1)] < lim do c.infL = c.infL + 1 end
-    while c.infR < maxW and VT[idx(c.m + c.infR + 1)] < lim do c.infR = c.infR + 1 end
+    while c.infL < maxL and VT[idx(c.m - c.infL - 1)] < lim do c.infL = c.infL + 1 end
+    while c.infR < maxR and VT[idx(c.m + c.infR + 1)] < lim do c.infR = c.infR + 1 end
     for o = -c.zsOff, c.zeOff do ZONE[idx(c.m + o)] = id end
   end
+end
+
+local function newCorner(m, vEntry)
+  return { m = m, mult = 1, bmult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = vEntry,
+    bestT = 0, baseSum = 0, baseN = 0, lastT = 0,
+    ownT = 0, aiBestT = 0, useOwn = false, own = nil, ownStart = 0, aiVirtT = 0 }
+end
+
+-- A corner is a lowest point of the corner speed (the nearest ones within Cfg.WINDOW_M compete) where the car cannot
+-- hold its top speed and had to slow down: the speed it could reach braking from its top speed is Cfg.PROMINENCE
+-- above this one. Corners learned from the driver's lifts (PAL.addLiftCorner) are added when the learning loads.
+local function buildCorners()
+  St.CORN = {}
+  for i = 1, St.N do ZONE[i] = nil end
+  local win = math.floor(Cfg.WINDOW_M / STEP)
+  local vTop = PAL.topSpeed()
+  for i = 1, St.N do
+    local vi = VT[i]
+    if vi < vTop then
+      local isMin = true
+      for o = -win, win do
+        if o ~= 0 then
+          local vo = VT[idx(i + o)]
+          if vo < vi or (vo == vi and o < 0) then isMin = false break end
+        end
+      end
+      if isMin then
+        local before = 0
+        for o = 1, math.ceil(PAL.brakeDist(vTop, vi) / STEP) do
+          local vo = VT[idx(i - o)]
+          if vo > before then before = vo end
+        end
+        if before > vi * Cfg.PROMINENCE then St.CORN[#St.CORN + 1] = newCorner(i, before) end
+      end
+    end
+  end
+  PAL.layoutCorners()
+end
+
+-- A place where the driver keeps lifting off the throttle although the model says the car can hold full throttle
+-- (wide corners, kinks). Added as a corner whose speed is what the driver carries there.
+function PAL.addLiftCorner(m, vLift)
+  local win = math.floor(Cfg.WINDOW_M / STEP)
+  for _, c in ipairs(St.CORN) do
+    local d = math.abs(c.m - m)
+    if math.min(d, St.N - d) <= win then return nil end
+  end
+  local c = newCorner(m, PAL.topSpeed())
+  c.lift, c.liftV = true, vLift
+  local base = VTB[m] or VT[m]
+  if vLift < base then c.mult = math.max(0.5, vLift / base) end
+  St.CORN[#St.CORN + 1] = c
+  PAL.layoutCorners()
+  return c
+end
+
+function PAL.dropLiftCorners()
+  local keep = {}
+  for _, c in ipairs(St.CORN) do if not c.lift then keep[#keep + 1] = c end end
+  if #keep ~= #St.CORN then St.CORN = keep PAL.layoutCorners() end
 end
 
 local prevCi = nil
@@ -854,7 +1036,10 @@ local function evaluatePass(p)
   -- you really reached, so a wrong apex speed and a wrong rule can be told apart
   if usingCar() and St.model.gearFor and p.minV < 1e8 then
     pcall(function()
-      local vLine = PAL.apexSpeed(idx(c.m - c.zsOff))
+      -- the line's slowest point within this corner's own reach (the zone start can sit on the previous corner's exit,
+      -- where the old search stopped early: Spa C11 logged 154 km/h and 4th for a 112 km/h, 3rd gear corner)
+      local vLine = VP[c.m]
+      for o = -(c.infL or 0), (c.infR or 0) do vLine = math.min(vLine, VP[idx(c.m + o)]) end
       local gLine, rLine = St.model.gearFor(vLine)
       local gYou, rYou = St.model.gearFor(p.minV)
       Log.write('gear', string.format('C%d: marker %s (line apex %.0f km/h, %.0f rpm) | you: min %.0f km/h, in gear %s | model at your min: %s (%.0f rpm)%s',
@@ -870,8 +1055,18 @@ local function evaluatePass(p)
   elseif p.off or p.spin then
     local pd = c.pend
     if pd and pd.pass == p then c.mult, c.bmult, c.pend = pd.m0, pd.b0, nil end   -- take back the provisional
-    c.mult = math.max(0.70, c.mult * (1 - 0.04))
-    c.last = p.spin and 'spin' or 'off track'
+    c.mult = math.max(0.70, c.mult * (1 - (p.crash and PAL.CRASH_CUT or PAL.OFF_CUT)))
+    c.cool = PAL.COOL
+    c.last = p.crash and 'crash' or (p.spin and 'spin' or 'off track')
+    if p.crash then
+      Log.write('info', string.format('C%d: crash in the corner: speed now x%.3f, no upward learning for the next %d clean passes',
+        c.id, c.mult, PAL.COOL))
+    end
+  elseif (c.cool or 0) > 0 then
+    -- after an incident the corner does not learn upward for a couple of clean passes
+    c.cool = c.cool - 1
+    c.clean = c.clean + 1
+    c.last = 'cooling'
   else
     c.clean = c.clean + 1
     if p.minV > c.bestV then c.bestV = p.minV end
@@ -898,6 +1093,12 @@ local function evaluatePass(p)
         c.last = 'clean'
       end
     end
+  end
+  -- a pass that taught the corner something is watched for a while after the corner (see PAL.watchStep)
+  if not (p.off or p.spin or p.traffic) and p.snap and (c.mult ~= p.snap.mult or c.bmult ~= p.snap.bmult or c.pend ~= p.snap.pend) then
+    PAL.watch = { c = c, snap = p.snap, left = PAL.WATCH_M }
+  else
+    PAL.watch = nil
   end
   applyGM()
   if lineMsg then applyLines() end
@@ -935,9 +1136,124 @@ function PAL.othersOnTrack()
   return n
 end
 
+-- Something went wrong this frame: a hit (wall or car), all four wheels off the track, or the car pointing away
+-- from where it goes. Returns 'crash', 'off track', 'spin' or nil. collidedWith: -1 no collision, 0 the track
+-- (walls, barriers; counted only with some depth), >0 another car.
+function PAL.incident(car)
+  local cw = field(car, 'collidedWith')
+  if type(cw) == 'number' and (cw > 0 or (cw == 0 and (field(car, 'collisionDepth') or 0) > 0)) then return 'crash' end
+  local wo = field(car, 'wheelsOutside')
+  if type(wo) == 'number' and wo >= 4 then return 'off track' end
+  if St.v > 11 then
+    local look, vel = field(car, 'look'), field(car, 'velocity')
+    if look and vel then
+      local ll = math.sqrt(look.x * look.x + look.z * look.z)
+      local vl = math.sqrt(vel.x * vel.x + vel.z * vel.z)
+      if ll > 1e-3 and vl > 1e-3 and (look.x * vel.x + look.z * vel.z) / (ll * vl) < 0.82 then return 'spin' end
+    end
+  end
+  return nil
+end
+
+-- After a corner passed cleanly, the car is watched for the next WATCH_M metres (or until the next corner's zone
+-- starts: its own pass judges from there). A hit, an off or a spin in that stretch means the corner was not really
+-- clean: what the pass taught is taken back, the corner loses a bit of speed and does not learn upward for its next
+-- two clean passes (c.cool).
+PAL.WATCH_M = 150
+PAL.CRASH_CUT, PAL.OFF_CUT, PAL.COOL = 0.08, 0.04, 2
+
+function PAL.watchStep(car)
+  local w = PAL.watch
+  if not w then return end
+  if St.pass and St.pass.c ~= w.c then PAL.watch = nil return end
+  w.left = w.left - St.v * St.frameDt
+  if w.left <= 0 then PAL.watch = nil return end
+  local why = PAL.incident(car)
+  if not why then return end
+  PAL.watch = nil
+  local c, s = w.c, w.snap
+  c.mult, c.bmult, c.pend = s.mult, s.bmult, s.pend
+  c.mult = math.max(0.70, c.mult * (1 - (why == 'crash' and PAL.CRASH_CUT or PAL.OFF_CUT)))
+  c.cool = PAL.COOL
+  c.last = why
+  applyGM()
+  computeProfile()
+  saveLearning()
+  setMsg(string.format('C%d: %s after the corner, learning taken back', c.id, why))
+  Log.write('info', string.format('C%d: %s %.0f m after the corner: pass learning undone, speed now x%.3f', c.id, why, PAL.WATCH_M - w.left, c.mult))
+end
+
+-- Lifts: at the car's top speed, where the model says no corner holds it back (the corner speed is above what the car
+-- can reach), the driver comes off the throttle without braking, the car slows down, and the driver gets back on it.
+-- Seen in two different laps at the same place, it is a corner the model does not know (wide corners, kinks): it is
+-- added as a corner whose speed is what the driver carries there (PAL.addLiftCorner), kept in the learning file.
+-- LIFT_GAS is the same "full throttle" as the acceleration learning. The driver must be within the safety margin
+-- (S.safety) of the car's top speed and slowing down, so a gamepad that never gives 100%, a slow lap or an out lap do
+-- not count as lifts.
+PAL.LIFT_GAS = 0.95
+PAL.liftEv = {}
+
+function PAL.confirmLift(ev)
+  local win = math.floor(Cfg.WINDOW_M / STEP)
+  local sumM, sumV, n, lapsSeen = 0, 0, 0, {}
+  local keep = {}
+  for _, e in ipairs(PAL.liftEv) do
+    local d = math.abs(e.m - ev.m)
+    if math.min(d, St.N - d) <= win then
+      sumM, sumV, n = sumM + e.m, sumV + e.v, n + 1
+      lapsSeen[e.lap] = true
+    else
+      keep[#keep + 1] = e
+    end
+  end
+  local laps = 0
+  for _ in pairs(lapsSeen) do laps = laps + 1 end
+  if laps < 2 then return end
+  PAL.liftEv = keep
+  local c = PAL.addLiftCorner(idx(math.floor(sumM / n + 0.5)), sumV / n)
+  if c then
+    applyGM()
+    computeProfile()
+    saveLearning()
+    setMsg(string.format('C%d: lift corner learned (%.0f km/h)', c.id, c.liftV * 3.6))
+    Log.write('info', string.format('lift corner learned at %.2f km: you carry %.0f km/h where the model had full throttle (%d lifts in %d laps)',
+      c.km, c.liftV * 3.6, n, laps))
+  end
+end
+
+function PAL.liftStep(car)
+  local gas, brk = field(car, 'gas'), field(car, 'brake')
+  local cur = PAL.liftCur
+  local i = St.ci
+  if type(gas) ~= 'number' or type(brk) ~= 'number' or not i or #St.CORN == 0 or field(car, 'isInPitlane') then
+    PAL.liftCur = nil
+    return
+  end
+  local vTop = PAL.topSpeed()
+  local liftHere = gas < PAL.LIFT_GAS and brk < 0.05 and VT[i] >= vTop and St.v >= S.safety * vTop and St.accSmooth < 0
+  if liftHere then
+    if not cur then
+      cur = { i0 = i, minV = St.v, mi = i, lap = PAL.lapNo or 0 }
+      PAL.liftCur = cur
+    end
+    if St.v < cur.minV then cur.minV, cur.mi = St.v, i end
+    cur.last = i
+  elseif cur then
+    PAL.liftCur = nil
+    -- throttle back on without braking, after covering at least one point: a lift, not a pedal flicker
+    if gas >= PAL.LIFT_GAS and brk < 0.05 and fwdSteps(cur.i0, cur.last or cur.i0) >= 1 then
+      local ev = { m = cur.mi, v = cur.minV, lap = cur.lap }
+      PAL.liftEv[#PAL.liftEv + 1] = ev
+      if #PAL.liftEv > 200 then table.remove(PAL.liftEv, 1) end
+      PAL.confirmLift(ev)
+    end
+  end
+end
+
 local function trackLearning(car)
   if #St.CORN == 0 then prevCi = St.ci return end
   -- finish line crossed: what was learned this lap is confirmed
+  if prevCi and prevCi > St.N * 0.9 and St.ci < St.N * 0.1 then PAL.lapNo = (PAL.lapNo or 0) + 1 end
   if prevCi and prevCi > St.N * 0.9 and St.ci < St.N * 0.1 and LRN.confirmAll() then
     applyGM()
     computeProfile()
@@ -976,7 +1292,8 @@ local function trackLearning(car)
     local c = St.CORN[z]
     local back = fwdSteps(St.ci, c.m)
     St.pass = { c = c, valid = back >= c.zsOff - 15 and St.v > 8, minV = 1e9, off = false, spin = false,
-      timing = false, t = 0, rec = {}, vrec = {}, maxDev = 0 }
+      timing = false, t = 0, rec = {}, vrec = {}, maxDev = 0,
+      snap = { mult = c.mult, bmult = c.bmult, pend = c.pend } }     -- what the corner was before this pass taught it anything
   end
   if St.pass then
     -- a car on track during this pass (it can appear mid-corner): no speed learning from it, the lateral line still learns
@@ -987,7 +1304,8 @@ local function trackLearning(car)
     St.pass.vrec[ka] = St.v
     if ka >= 0 and not St.pass.apex then
       St.pass.apex = true
-      if St.pass.valid and not St.pass.traffic and not (St.pass.off or St.pass.spin) and St.pass.minV < 1e8 then
+      if St.pass.valid and not St.pass.traffic and not (St.pass.off or St.pass.spin) and St.pass.minV < 1e8
+          and (St.pass.c.cool or 0) == 0 then
         local changed = LRN.provisional(St.pass.c, St.pass)
         local adv = #LRN.splits() == 0 and LRN.advance(St.pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
@@ -1015,21 +1333,14 @@ local function trackLearning(car)
       St.pass.t = 0
     end
     if St.v < St.pass.minV then St.pass.minV = St.v St.pass.gear = field(car, 'gear') end   -- the gear at the slowest point, for carline.log
-    local wo = field(car, 'wheelsOutside')
-    if type(wo) == 'number' and wo >= 4 then St.pass.off = true end
-    if St.v > 11 then
-      local look, vel = field(car, 'look'), field(car, 'velocity')
-      if look and vel then
-        local ll = math.sqrt(look.x * look.x + look.z * look.z)
-        local vl = math.sqrt(vel.x * vel.x + vel.z * vel.z)
-        if ll > 1e-3 and vl > 1e-3 then
-          local cosA = (look.x * vel.x + look.z * vel.z) / (ll * vl)
-          if cosA < 0.82 then St.pass.spin = true end
-        end
-      end
-    end
+    local why = PAL.incident(car)
+    if why == 'off track' then St.pass.off = true
+    elseif why == 'spin' then St.pass.spin = true
+    elseif why == 'crash' then St.pass.off, St.pass.crash = true, true end
     if inPit then St.pass.valid = false end
   end
+  PAL.watchStep(car)
+  PAL.liftStep(car)
 end
 
 ---------------------------------------------------------------------------
@@ -1367,6 +1678,49 @@ function readSides()
   Log.write('info', string.format('track %s: %d points, edges found, left edge on the %s side (votes %d)',
     baseKey, St.N, leftIsPlus and '+' or '-', votes))
 
+  -- Walls. The AI side distances can reach past a wall (street circuits: the AI edge drawn on the run-off behind the
+  -- barrier), and the line then ran under it. From each AI point a ray goes sideways along the road surface, at the
+  -- car's centre-of-gravity height (where the car meets a wall): if it hits a steep surface (a wall, not the road or a
+  -- banking, whose normal points up) before the AI edge, that side ends at the wall.
+  -- Next to a wall the line keeps S.wallClear between the car and the wall instead of S.edge (a painted edge or a
+  -- kerb can be touched, a wall can't), so the ray also looks that much past the AI edge.
+  local hCar = (St.model and St.model.info.h) or 0.4
+  local extra = math.max(0, (S.wallClear or 0.5) - S.edge)
+  local down, walls, cut = vec3(0, -1, 0), 0, 0
+  for i = 1, St.N do
+    local hp, hn = vec3(), vec3()
+    local ok, hit = pcall(physics.raycastTrack, PA[i] + vec3(0, 3, 0), down, 8, hp, hn)
+    if ok and type(hit) == 'number' and hit >= 0 and hn:length() > 0.5 then
+      local dot = SAXA[i] * hn.x + SAZA[i] * hn.z
+      local d = vec3(SAXA[i] - hn.x * dot, -hn.y * dot, SAZA[i] - hn.z * dot)
+      local dl = d:length()
+      if dl > 0.5 then
+        d = d * (1 / dl)
+        local o = hp + hn * hCar
+        for sign = 1, -1, -2 do
+          local k = ((sign > 0) == leftIsPlus) and 1 or 2      -- raw[i][1] is the left edge, [2] the right one
+          local len = raw[i][k]
+          if len > 0.5 then
+            local wp, wn = vec3(), vec3()
+            local ok2, w = pcall(physics.raycastTrack, o, d * sign, len + extra, wp, wn)
+            if ok2 and type(w) == 'number' and w >= 0 and wn:length() > 0.5 and math.abs(wn.y) < 0.5 then
+              local lim = math.max(0, w - extra)
+              if lim < len then
+                walls = walls + 1
+                cut = cut + (len - lim)
+                raw[i][k] = lim
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if walls > 0 then
+    Log.write('info', string.format('track %s: a wall is closer than the AI edge at %d sides (%.1f m in on average)',
+      baseKey, walls, cut / walls))
+  end
+
   local half = (St.model and St.model.info.halfWidth or 1.0) + PAL.wetClearAt(wetStep)   -- centre to outer tyre edge + room
   PAL.edgeP, PAL.edgeM = {}, {}       -- room from the AI line to each edge, for the wet edge test
   for i = 1, St.N do
@@ -1380,8 +1734,45 @@ function readSides()
   end
 end
 
+-- Vertical shape of the AI line, per point (same maths as lineopt.lua gets as kv and sn): vertical curvature over the
+-- curvature window (1/m, + in a compression) and the slope (sine, + uphill in the driving direction).
+function PAL.verticalShape()
+  local w = math.max(2, math.floor(8 / STEP + 0.5))
+  local raw, kv, sn = {}, {}, {}
+  local L = w * STEP
+  for i = 1, St.N do
+    local ya, yi, yc = PA[idx(i - w)].y, PA[i].y, PA[idx(i + w)].y
+    raw[i] = (yc - 2 * yi + ya) / (L * L)
+    local t = (yc - ya) / (2 * L)
+    sn[i] = t / math.sqrt(1 + t * t)
+  end
+  for i = 1, St.N do
+    local s = 0
+    for o = -w, w do s = s + raw[idx(i + o)] end
+    kv[i] = s / (2 * w + 1)
+  end
+  -- cross slope (banking) from the road normal under each AI point: rise per metre towards the + side (SAXA, SAZA),
+  -- smoothed over the same window. Checked offline against car heights in a race replay (Spa: correlation 0.99).
+  local xr, xs = {}, {}
+  local down = vec3(0, -1, 0)
+  for i = 1, St.N do
+    local hp, hn = vec3(), vec3()
+    local ok, hit = pcall(physics.raycastTrack, PA[i] + vec3(0, 3, 0), down, 8, hp, hn)
+    xr[i] = (ok and type(hit) == 'number' and hit >= 0 and hn:length() > 0.5 and hn.y > 0.5)
+      and -(hn.x * SAXA[i] + hn.z * SAZA[i]) / hn.y or 0
+  end
+  for i = 1, St.N do
+    local s = 0
+    for o = -w, w do s = s + xr[idx(i + o)] end
+    xs[i] = s / (2 * w + 1)
+  end
+  PAL.KV, PAL.SN, PAL.XS = kv, sn, xs
+  PAL.SX, PAL.SZ = SAXA, SAZA      -- the axis XS is measured along (profileInto is defined before these tables)
+end
+
 -- Builds the line from the AI line plus sideways offsets (nil = the AI line itself) and everything that depends on it
 function finishTrack(offsets)
+  PAL.verticalShape()
   local down = vec3(0, -1, 0)
   for i = 1, St.N do
     local o = offsets and offsets[i] or 0
@@ -1457,21 +1848,33 @@ end
 local OPT_BUDGET = 0.004       -- main-thread fallback (no background workers): seconds per frame
 local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.wetCur and PAL.wetCur[2]) or '') .. '.txt' end
 
+-- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
+-- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking):
+-- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
+-- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
+local LINE_VERSION = 6
+
 local function saveLine(n, stage)
   local t = {}
   for i = 1, St.N do t[i] = string.format('%.2f', n[i]) end
-  writeFile(linePath(), 'N;' .. St.N .. ';' .. stage .. '\n' .. table.concat(t, ','))
+  writeFile(linePath(), 'N;' .. St.N .. ';' .. stage .. ';v' .. LINE_VERSION .. '\n' .. table.concat(t, ','))
 end
 
 local function loadLine()
   local text = readFile(linePath())
   if not text then return nil end
-  local head, stage, body = text:match('^N;(%d+);?(%a*)%s*\n(.*)$')
+  local head, stage, ver, body = text:match('^N;(%d+);?(%a*);?v?(%d*)%s*\n(.*)$')
   if tonumber(head) ~= St.N then return nil end
   local n = {}
   for num in body:gmatch('[^,%s]+') do n[#n + 1] = tonumber(num) or 0 end
   if #n ~= St.N then return nil end
-  return n, stage ~= '' and stage or 'refined'
+  -- edges can move (walls found, wet margin): a line that leaves them is computed again from scratch
+  for i = 1, St.N do
+    if LO[i] and HI[i] and (n[i] < LO[i] - 0.05 or n[i] > HI[i] + 0.05) then return nil end
+  end
+  stage = stage ~= '' and stage or 'refined'
+  if (tonumber(ver) or 1) < LINE_VERSION then return nil end
+  return n, stage
 end
 PAL.loadLine = loadLine      -- PAL.rewet is outside this block and needs it
 
@@ -1485,7 +1888,10 @@ local function optimizerInput(start)
   for i = 0, math.floor(VCAP) + 1 do
     lat[i + 1], brk[i + 1], acc[i + 1] = latAcc(i), brakeAcc(i), accelAt(i)
   end
-  return { N = St.N, step = STEP, px = px, pz = pz, sx = sx, sz = sz, lo = lo, hi = hi,
+  local kv, sn, xs = {}, {}, {}
+  if not PAL.KV then PAL.verticalShape() end
+  for i = 1, St.N do kv[i], sn[i], xs[i] = PAL.KV[i], PAL.SN[i], PAL.XS[i] end
+  return { N = St.N, step = STEP, px = px, pz = pz, sx = sx, sz = sz, lo = lo, hi = hi, kv = kv, sn = sn, xs = xs,
     lat = lat, brk = brk, acc = acc, tableStep = 1, vcap = VCAP, start = start }
 end
 
@@ -1495,14 +1901,24 @@ local function useLine(n, stage)
   if S.optimal then finishTrack(n) end
 end
 
-local function refineDone(n, lapStart, lapOpt, cps)
+local startRefine
+
+-- Stages of a line: 'smooth' (least curvature, at once), 'refined' (the normal tuning, seconds), 'heavy' (a second,
+-- slower tuning that only runs in the background worker, never in the main thread; see lineopt.HEAVY).
+local function refineDone(n, lapStart, lapOpt, cps, heavy)
   opt.running, opt.co = false, nil
+  local before = opt.lapOpt
   opt.lapOpt, opt.cps = lapOpt, cps
   opt.status = 'done'
-  useLine(n, 'refined')
-  Log.write('info', string.format('line tuned (%s) in %.1f s: lap %.3f s, %d control points',
-    tostring(opt.mode), os.clock() - (opt.t0 or os.clock()), lapOpt, cps or 0))
-  setMsg(string.format('Line tuned for this car: %.2f s faster than the AI line', opt.lapAI - lapOpt))
+  useLine(n, heavy and 'heavy' or 'refined')
+  Log.write('info', string.format('line tuned (%s%s) in %.1f s: lap %.3f s, %d control points',
+    tostring(opt.mode), heavy and ', second pass' or '', os.clock() - (opt.t0 or os.clock()), lapOpt, cps or 0))
+  if heavy then
+    if before and before > lapOpt + 0.01 then setMsg(string.format('Line tuned further: %.2f s faster', before - lapOpt)) end
+  else
+    setMsg(string.format('Line tuned for this car: %.2f s faster than the AI line', (opt.lapAI or lapOpt) - lapOpt))
+    if opt.mode == 'background' then startRefine(n, true) end
+  end
 end
 
 -- Fallback: refine in the main thread, a few ms per frame
@@ -1520,19 +1936,25 @@ local function refineInMainThread(input)
   end)
 end
 
-local function startRefine(from)
+function startRefine(from, heavy)
   local input = optimizerInput(from)
-  opt.running, opt.progress, opt.status, opt.t0 = true, 0, 'starting', os.clock()
+  input.heavy = heavy or nil
+  opt.running, opt.progress, opt.status, opt.t0 = true, 0, heavy and 'second pass' or 'starting', os.clock()
   opt.run = (opt.run or 0) + 1
   local run = opt.run
   if ac.startBackgroundWorker and not _G.__carlineNoWorker then
     local ok = pcall(ac.startBackgroundWorker, 'lineworker', input, function(err, data)
       if run ~= opt.run then return end
       if err or type(data) ~= "table" or type(data.n) ~= "table" or #data.n ~= St.N then
-        Log.write('error', 'background worker failed, tuning in the main thread instead: ' .. tostring(err))
-        refineInMainThread(input)
+        if heavy then
+          opt.running, opt.status = false, 'done'            -- the second pass is optional: keep the line we have
+          Log.write('error', 'background worker failed on the second pass: ' .. tostring(err))
+        else
+          Log.write('error', 'background worker failed, tuning in the main thread instead: ' .. tostring(err))
+          refineInMainThread(input)
+        end
       else
-        refineDone(data.n, data.lapStart, data.lapOpt, data.cps)
+        refineDone(data.n, data.lapStart, data.lapOpt, data.cps, heavy)
       end
     end)
     if ok then
@@ -1540,7 +1962,19 @@ local function startRefine(from)
       return
     end
   end
+  if heavy then opt.running, opt.status = false, 'done' return end   -- no worker: the second pass is skipped
   refineInMainThread(input)
+end
+
+-- A line was loaded: carry on from its stage (a smooth one is tuned, a tuned one gets the second pass if a worker exists)
+function PAL.continueTuning()
+  if not opt.line or opt.stage == 'smooth' then
+    startOptimizer()
+  elseif opt.stage == 'refined' and ac.startBackgroundWorker and not _G.__carlineNoWorker and opt.hasSides then
+    startRefine(opt.line, true)
+  else
+    opt.status = 'loaded'
+  end
 end
 
 -- First usable line right away, then the tuned one in the background
@@ -1592,8 +2026,8 @@ function buildTrack()
   readSides()
   opt.line, opt.stage = loadLine()
   finishTrack(S.optimal and opt.line or nil)
-  if S.optimal and (not opt.line or opt.stage ~= 'refined') then
-    startOptimizer()       -- no line yet: smooth one now; or tuning was cut short last time: carry on
+  if S.optimal then
+    PAL.continueTuning()   -- no line yet: smooth one now; or tuning was cut short last time: carry on
   elseif opt.line then
     opt.status = 'loaded'
   end
@@ -1620,7 +2054,7 @@ function PAL.rewet()
   readSides()
   opt.line, opt.stage = PAL.loadLine()
   finishTrack(opt.line)
-  if not opt.line or opt.stage ~= 'refined' then startOptimizer() else opt.status = 'loaded' end
+  PAL.continueTuning()
 end
 
 -- Live wet grip: the water reported by the game is one global number, so on top of the predicted loss the
@@ -1715,9 +2149,11 @@ local function update(dt)
     pcall(function()
       local sim = ac.getSim()
       local function f(k, d) local x = sim[k] return type(x) == 'number' and string.format(d, x) or 'n/a' end
-      Log.write('conditions', string.format('grip %s wetness %s water %s rain %s | model grip %s | sky %s night %.0f%% now %.1f | time %s',
+      local mi = St.modelInputs or {}
+      Log.write('conditions', string.format('grip %s wetness %s water %s rain %s | model grip %s (tyre temp x%.2f, wear x%.3f at %d km, air %.2f kg/m3) | sky %s night %.0f%% now %.1f | time %s',
         f('roadGrip', '%.3f'), f('rainWetness', '%.2f'), f('rainWater', '%.2f'), f('rainIntensity', '%.2f'),
         St.model and St.model.info.gripUsed and string.format('%.3f', St.model.info.gripUsed) or 'none',
+        mi.tyreTemp or 1, St.model and St.model.info.tyreWear or 1, mi.tyreKm or 0, mi.airDensity or 1.225,
         PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100, PAL.m or 0,
         type(sim.timeTotalSeconds) == 'number' and string.format('%02d:%02d', math.floor(sim.timeTotalSeconds / 3600) % 24,
           math.floor(sim.timeTotalSeconds / 60) % 60) or 'n/a'))
@@ -1791,7 +2227,7 @@ local function update(dt)
     dd = dd + D[j]
     if VT[j] < minV then minV, minD = VT[j], dd end
   end
-  if minV < 250 / 3.6 then
+  if minV < PAL.topSpeed() then
     St.nextCornerKmh, St.nextCornerDist = minV * 3.6, minD
   else
     St.nextCornerKmh, St.nextCornerDist = nil, nil

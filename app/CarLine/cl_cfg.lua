@@ -9,6 +9,7 @@ Cfg.S = ac.storage({
   style = 4,          -- 1 = blocks, 2 = arrows, 3 = solid line, 4 = chevrons
   optimal = true,     -- draw the fastest line for this car (computed) instead of the track's AI line
   edge = 0.2,         -- optimal line: room kept between the tyres and the track edge (m)
+  wallClear = 0.5,    -- optimal line: room kept between the tyres and a wall (m); walls are found by ray, see readSides
   wetClear = 0.9,     -- distance kept between the tyres and the track edges with the road fully wet (m); the edges are slippery when wet
   warnShare = 50,     -- yellow to orange warning before each brake point (red), % of the braking distance
   -- shape of each style, in metres (stand = height of a red block standing up)
@@ -60,6 +61,9 @@ Cfg.STEP = 2.0          -- metres between line points
 Cfg.AERO_C = 0.0016     -- extra accel per (m/s)^2 at aero = 1 (approx. GT3)
 Cfg.G = 9.81
 Cfg.VCAP = 420 / 3.6    -- above any car's top speed, so straights never turn red
+Cfg.WINDOW_M = 60       -- corner detection: lowest corner speed within this distance (m); the only fixed distance left
+Cfg.PROMINENCE = 1.12   -- corner detection: the speed reached before it must be this much above the corner's (ratio)
+Cfg.INFLUENCE = 1.25    -- a corner affects the road while the speed limit stays below this x its apex speed (ratio)
 Cfg.PAL_STEPS = 128      -- colour steps from clear to brake (fine enough that no banding or stair-steps show)
 
 -- UI colours (muted, consistent)

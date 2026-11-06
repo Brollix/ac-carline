@@ -26,7 +26,7 @@ St.SAX, St.SAZ = {}, {}                        -- AI line sideways direction (fo
 St.OFF = {}                                    -- lateral offset of the drawn line from the AI line (m)
 St.VPA = {}                                    -- AI line at the limit (no safety margin) -> virtual time
 St.GM = {}                                     -- per-point grip multiplier of the learned corners
-St.CAL = { lat = 1, brake = 1 }                -- learned from the g-forces the car reaches (per car)
+St.CAL = { latB = {}, brakeB = {} }              -- learned from the g-forces the car reaches (per car)
 St.opt = { line = nil, stage = nil, hasSides = false, co = nil, progress = 0, status = '', lapAI = 0, lapOpt = 0 }
 
 -- What the app has learned or measured while you drive (written by update and by learning)
