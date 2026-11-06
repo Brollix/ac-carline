@@ -225,3 +225,10 @@ if wet > 0 then
     error('wet road: the live grip never went up (PAL.trackSlip does not reach its non-sliding branch)')
   end
 end
+if os.getenv and os.getenv('CARLINE_WET_LATER') and tonumber(os.getenv('CARLINE_WET_LATER')) > 0 then
+  -- the water level changed mid-run: the line for the new level must be built and saved under its own key
+  local saved = false
+  local step = math.floor(tonumber(os.getenv('CARLINE_WET_LATER')) * 4 + 0.5)   -- the start water is dry or at another step
+  for _, p in ipairs(__paths or {}) do if p:find('line_.*_w' .. step .. '_') then saved = true end end
+  if not saved then error('water level change: no line was saved for the new level (PAL.rewet failed)') end
+end
