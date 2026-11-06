@@ -4,6 +4,15 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## Unreleased (0.7.2): the wet grip can come back up, and the wet line follows the water
+
+| Area | Change |
+|---|---|
+| **Live wet grip** | The grip the app learns on a wet road could only go down: each slide took 5% off (down to 60%) and nothing ever gave it back, so after a few slides the markers stayed too cautious for the rest of the session, and the bonus for a car that holds more grip than predicted never worked either. A bug swallowed by a protected call stopped the recovery from running; it does now |
+| **Wet line** | When the water level changed (rain starting or stopping), the line for the new level was never loaded or computed and the old one stayed on screen. It is now, as the 0.6.1 notes say |
+
+---
+
 ## 0.7.1: one brake marker at a time and a guide for what is on the road
 
 | Area | Change |
