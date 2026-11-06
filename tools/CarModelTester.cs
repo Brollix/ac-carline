@@ -58,8 +58,7 @@ static class CarModelTester {
         if (args.Length >= 3 && args[2] == "check") {
             // Syntax check of every .lua file in the app (MoonSharp parses Lua 5.2, close enough to CSP's LuaJIT)
             // The app folder and its subfolders (ui\), but not data\ (saved files, not code).
-            // Limit of local variables per function: 150 for every file, except CarLine.lua while it is being split
-            // (see docs/0.8.x-modularizacion.md): it keeps LuaJIT's own 200 until the modules take its names.
+            // Limit of local variables per function: 150 for every file (decided on 2026-11-05; LuaJIT's own is 200).
             var failed = 0;
             var root = Path.GetFullPath(appDir).TrimEnd('\\') + "\\";
             var files = Directory.GetFiles(appDir, "*.lua", SearchOption.AllDirectories)
@@ -70,8 +69,7 @@ static class CarModelTester {
                 try {
                     var text = File.ReadAllText(file);
                     new Script().LoadString(text, null, name);
-                    var maxLocals = name == "CarLine.lua" ? LuaLimits.HardLocals : LuaLimits.DefaultMaxLocals;
-                    var limits = LuaLimits.Check(text, maxLocals);
+                    var limits = LuaLimits.Check(text);
                     if (limits.Count == 0) {
                         Console.WriteLine("OK     " + name);
                     } else {
