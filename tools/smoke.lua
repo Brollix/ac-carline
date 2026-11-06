@@ -316,3 +316,13 @@ if __carlineLog then
     if l:find('%[gear%]') then print('    log: ' .. norm(l):sub(1, 230)) end
   end
 end
+
+-- the app swallows errors raised inside its protected calls, so the wet-road parts that fail silently are
+-- checked by what they leave behind
+local wet = tonumber(os.getenv and os.getenv('CARLINE_WET') or '0') or 0
+if wet > 0 then
+  -- the fake car holds more lateral g than the wet model predicts without sliding: live grip must go up
+  if not (__carlineLog and __carlineLog:find('grip bonus on a wet road', 1, true)) then
+    error('wet road: the live grip never went up (PAL.trackSlip does not reach its non-sliding branch)')
+  end
+end

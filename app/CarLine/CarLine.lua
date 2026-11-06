@@ -1601,7 +1601,7 @@ function PAL.trackSlip(car, dt)
   local water = St.modelInputs and St.modelInputs.water or 0
   local live = PAL.live or 1
   if water < 0.02 or St.v < 15 then
-    PAL.slipT = 0
+    PAL.slipT, PAL.latHeld = 0, 0
     PAL.live = live < 1 and math.min(1, live + 0.01 * dt) or math.max(1, live - 0.003 * dt)
     return
   end
@@ -1613,6 +1613,14 @@ function PAL.trackSlip(car, dt)
       local x = w and w.ndSlip
       if type(x) == 'number' and x > nd then nd = x end
     end
+  end
+  -- lateral g the car holds, filtered over 0.35 s like the calibration does (it lives in another block, so it
+  -- can't be read from here); with a wheel off the track it doesn't count
+  local acc, wo = field(car, 'acceleration'), field(car, 'wheelsOutside')
+  if acc and not (type(wo) == 'number' and wo > 0) then
+    PAL.latHeld = (PAL.latHeld or 0) + (math.abs(acc.x) * G - (PAL.latHeld or 0)) * math.min(1, dt / 0.35)
+  else
+    PAL.latHeld = 0
   end
   local sliding = nd > 1.5
   local look, vel = field(car, 'look'), field(car, 'velocity')
@@ -1639,7 +1647,7 @@ function PAL.trackSlip(car, dt)
     PAL.slipFree = (PAL.slipFree or 0) + dt
     if PAL.slipFree > 1.0 then PAL.slipArmed = true end   -- gripping again for a second: next slide counts
     local pred = latAcc(St.v)
-    local ratio = pred > 1 and latF / pred or 0
+    local ratio = pred > 1 and PAL.latHeld / pred or 0
     if ratio > 1.02 and nd < 1.2 then
       -- the car holds more lateral g than the model predicts and isn't sliding: it really can go that fast.
       -- The reward weighs more than a slide takes off: up to +10% per second against -5% per slide.
@@ -1648,7 +1656,7 @@ function PAL.trackSlip(car, dt)
       if q > (PAL.liveLogged or 1) then
         PAL.liveLogged = q
         Log.write('info', string.format('grip bonus on a wet road at %.0f km/h (%.2f g held, %.2f g predicted): live grip x%.2f',
-          St.v * 3.6, latF / G, pred / G, q))
+          St.v * 3.6, PAL.latHeld / G, pred / G, q))
       end
     elseif live < 1 then
       PAL.live = math.min(1, live + 0.01 * dt)
