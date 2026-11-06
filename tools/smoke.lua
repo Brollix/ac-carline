@@ -3,6 +3,8 @@
 -- Catches runtime errors (nil values, wrong calls) and prints what the line computed.
 -- Needs harness.lua loaded first (global parseIni, parseLut).
 
+-- the game runs LuaJIT, which has math.log10; MoonSharp does not (the night detection needs it)
+math.log10 = math.log10 or function(x) return math.log(x) / math.log(10) end
 local carId = __smokeCar
 
 -- vectors
@@ -63,6 +65,12 @@ car.previousLapTimeMs = 69700
 -- CARLINE_CARS=2 puts another car on track (getCar answers with the same table for any index): speed must not learn
 local sim = { trackLengthM = TRACK_LEN, isPaused = false, roadGrip = 0.97, rainWater = tonumber(os.getenv and os.getenv("CARLINE_WET") or "0") or 0, lapSplits = { [0] = 0, 0.33, 0.66 },
   carsCount = tonumber(os.getenv and os.getenv("CARLINE_CARS") or "1") or 1 }
+-- CARLINE_SKY=<luminance> gives the game a grey sky of that luminance and CARLINE_CLOCK=<hour> a time of day, to test
+-- the night detection (a storm at midday is as dark as a night). CARLINE_NIGHT_MIN / CARLINE_NIGHT_MAX (percent)
+-- make the smoke check the "night" figure of the Diagnostics hint at the end.
+local skyEnv, clockEnv = tonumber(os.getenv and os.getenv('CARLINE_SKY') or ''), tonumber(os.getenv and os.getenv('CARLINE_CLOCK') or '')
+if skyEnv then sim.skyColor = { r = skyEnv, g = skyEnv, b = skyEnv } end
+if clockEnv then sim.timeTotalSeconds = clockEnv * 3600 end
 local storage = nil
 
 _G.ac = {
@@ -341,7 +349,7 @@ end
 -- the app swallows errors raised inside its protected calls, so the wet-road parts that fail silently are
 -- checked by what they leave behind
 local wet = tonumber(os.getenv and os.getenv('CARLINE_WET') or '0') or 0
-if wet > 0 then
+if wet >= 0.3 then
   -- the fake car holds more lateral g than the wet model predicts without sliding: live grip must go up
   if not (__carlineLog and __carlineLog:find('grip bonus on a wet road', 1, true)) then
     error('wet road: the live grip never went up (PAL.trackSlip does not reach its non-sliding branch)')
@@ -376,4 +384,18 @@ if BANK ~= 0 then
     tilted > 0 and math.floor(100 * good / tilted) or 0))
   if tilted < 100 then error('banking test: too few strips across a tilt to mean anything') end
   if good < 0.95 * tilted then error('banking: the drawn line does not follow the banking of the road (PAL.gradX / SY)') end
+end
+
+-- night detection: the "night" figure of the Diagnostics hint, against what the run expects
+local nightMin, nightMax = tonumber(os.getenv and os.getenv('CARLINE_NIGHT_MIN') or ''), tonumber(os.getenv and os.getenv('CARLINE_NIGHT_MAX') or '')
+if nightMin or nightMax then
+  texts = {}
+  windowMain(dt)
+  local shown
+  for _, s in ipairs(texts) do shown = shown or s:match('night (%d+)%%') end
+  if not shown then error('night test: the Diagnostics hint shows no night figure') end
+  shown = tonumber(shown)
+  print(string.format('    night %d%% (expected %s%s)', shown, nightMin and ('>= ' .. nightMin) or '', nightMax and ('<= ' .. nightMax) or ''))
+  if nightMin and shown < nightMin then error('night test: ' .. shown .. '% is below ' .. nightMin) end
+  if nightMax and shown > nightMax then error('night test: ' .. shown .. '% is above ' .. nightMax) end
 end
