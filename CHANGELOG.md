@@ -4,6 +4,22 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## Unreleased (0.7.3): a line that knows the road, the walls and what the tyres can do at once
+
+| Area | Change |
+|---|---|
+| **Braking while turning** | The speed profile gave the car its full braking (and full traction) while it was still turning near its limit, so in a left-right sequence the marker for the second corner came while the car was still leaning on the first one, and it slid, ABS or not. Now braking and acceleration only get what turning leaves free (the friction circle). Brake markers in linked corners come earlier and the speeds there are lower |
+| **Calibration per speed** | When the car did more than its data predicts, the whole model was raised by the best ratio seen at any speed (up to x1.30), so a fast corner with downforce made slow corners ask for 2 g. It is now kept per 10 km/h and only raises the speeds where the car really did more. The old calibration file is ignored |
+| **Hills, compressions and banking** | The road was flat for the model. Now a compression (Eau Rouge) adds grip and a crest takes it away, a slope helps or hurts braking and acceleration, and a road banked towards the inside of a turn adds grip (off-camber takes it away). Heights come from the AI line and the banking from the road under each point; both checked against replays |
+| **Walls** | On street circuits the track's edge data can reach past the wall, so the line ran almost under it. A ray along the road finds walls before (or just past) the edge, and the line keeps 0.5 m from them (**wallClear**) instead of the 0.2 m kept from a painted edge |
+| **A smoother, faster line** | The optimizer moves the line with smooth curves instead of bumps that joined into S bends, and never clips them at the edges: no more zig-zags (worst kink 0.86 m to 0.19 m at Miami) and 0.1 to 0.2 s faster. After it, a second, slower pass runs in the background (never in the game's thread) and gains up to 0.6 s more. Saved lines are computed again |
+| **Tyres and air** | The model now follows the game's tyre temperature grip and the car's own wear curve, and the air density from the temperature and pressure (cold air: more downforce and more drag). Shown in the `conditions` line of `carline.log` |
+| **Corners from the car** | Corner detection used a fixed 240 km/h: it now uses the car's own top speed. The braking zone of each corner is the distance the car really needs to brake from top speed to that corner, not a fixed 250 m |
+| **Crashes** | A hit against a wall or a car now counts as a bad pass, and the car is watched for 150 m after the corner: a crash, an off or a spin just after it takes back what the pass taught, lowers the corner a little and stops it learning upward for two clean passes |
+| **Lift corners** | Where you keep lifting off at top speed without braking, and the model had full throttle, two laps at the same place add a corner with the speed you carry |
+
+---
+
 ## 0.7.2: the wet grip can come back up, the line follows the road's banking and a storm is not night
 
 | Area | Change |

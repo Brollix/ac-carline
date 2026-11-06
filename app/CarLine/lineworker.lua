@@ -14,5 +14,6 @@ local function report(fraction, status)
 end
 
 local inp = worker.input
-local n, lapStart, lapOpt, controlPoints = lineopt.run(inp, 'refine', inp.start, report)
+-- inp.heavy: the slower second pass (lineopt.HEAVY), started by CarLine.lua once the normal one is done
+local n, lapStart, lapOpt, controlPoints = lineopt.run(inp, 'refine', inp.start, report, inp.heavy and lineopt.HEAVY or nil)
 return { n = n, lapStart = lapStart, lapOpt = lapOpt, cps = controlPoints }
