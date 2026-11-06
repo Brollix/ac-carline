@@ -1,10 +1,10 @@
-    window: 60 lines, text hash 161761397
+    window: 60 lines, text hash 367424018
     HUD: 1 lines, text hash 990461302
-OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 672, most brake markers at once 3
+OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 672, most brake markers at once 2
     C2 clean  5.00 s (+0.20 vs best)
-    C1     282    +0%   +0m     -      -  AI     4/4  
-    C2     119    +0%   +0m   4.80s -0.13 +1.21  4/4  
-    C3     121    +0%   +0m   4.70s -0.03 +1.23  3/3  
+    C1     292    +0%   +0m     -      -  AI     4/4  
+    C2     122    +0%   +0m   4.80s -0.13 +1.42  4/4  
+    C3     124    +0%   +0m   4.70s -0.03 +1.42  3/3  
     C1
     C2
     C3
@@ -20,6 +20,4 @@ OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 672, most brake mar
     log: [gear] C3: marker 3 (line apex 124 km/h, 8901 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (6073 rpm)
     log: [gear] C1: marker 8 (line apex 292 km/h, 10406 rpm) | you: min 181 km/h, in gear nil | model at your min: 6 (8260 rpm)
     log: [info] car model f1_2025_rb21B: Medium, 896 kg, mu 2.05/2.17, ClA 6.79, CdA 1.41, ABS false, top 301 km/h, grip used 0.965 (wet tyre false), aquaplaning from 44
-    log: [gear] C3: marker 3 (line apex 121 km/h, 8739 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (6073 rpm)
-    log: [gear] C1: marker 8 (line apex 282 km/h, 10057 rpm) | you: min 179 km/h, in gear nil | model at your min: 5 (9184 rpm)
-    log: [gear] C2: marker 3 (line apex 119 km/h, 8592 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (6073 rpm)
+    log: [gear] C1: marker 8 (line apex 292 km/h, 10406 rpm) | you: min 179 km/h, in gear nil | model at your min: 5 (9184 rpm)
