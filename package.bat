@@ -1,6 +1,6 @@
 @echo off
-rem Arma el zip para distribuir en dist\CarLine-v<version>.zip, con la estructura apps\lua\CarLine
-rem que Content Manager instala arrastrando el zip. La version sale de app\CarLine\manifest.ini.
+rem Builds the zip to distribute at dist\CarLine-v<version>.zip, with the apps\lua\CarLine structure
+rem that Content Manager installs by dragging the zip. The version comes from app\CarLine\manifest.ini.
 
 setlocal
 set "ROOT=%~dp0"
@@ -8,7 +8,7 @@ set "VERSION="
 for /f "tokens=2 delims==" %%v in ('findstr /b /c:"VERSION" "%ROOT%app\CarLine\manifest.ini"') do set "VERSION=%%v"
 set "VERSION=%VERSION: =%"
 if "%VERSION%"=="" (
-    echo No encontre VERSION en manifest.ini
+    echo VERSION was not found in manifest.ini
     exit /b 1
 )
 
@@ -25,7 +25,7 @@ if exist "%ROOT%app\CarLine\ui\*.lua" (
 )
 
 if exist "%ZIP%" del "%ZIP%"
-rem el tar de Windows (el de Git no sabe hacer zip y confunde "C:" con un servidor)
+rem Windows' own tar (Git's cannot make zips and mistakes "C:" for a server)
 "%WINDIR%\System32\tar.exe" -a -c -f "%ZIP%" -C "%STAGE%" apps || exit /b 1
 rmdir /s /q "%STAGE%"
-echo Listo: %ZIP%
+echo Done: %ZIP%

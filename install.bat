@@ -1,6 +1,6 @@
 @echo off
-rem Copia la app al Assetto Corsa. Cerrar el juego antes (o reiniciar la sesion para que la recargue).
-rem Conserva lo aprendido (learn_*.txt, calib_*.txt) que ya este en la carpeta del juego.
+rem Copies the app into Assetto Corsa. Close the game first (or restart the session so it reloads).
+rem Keeps what was already learned (learn_*.txt, calib_*.txt) in the game's folder.
 
 setlocal
 set "SRC=%~dp0app\CarLine"
@@ -13,4 +13,4 @@ if exist "%SRC%\ui\*.lua" (
     if not exist "%DST%\ui" mkdir "%DST%\ui"
     for %%f in ("%SRC%\ui\*.lua") do copy /y "%%f" "%DST%\ui" >nul
 )
-echo Instalado en %DST%
+echo Installed in %DST%

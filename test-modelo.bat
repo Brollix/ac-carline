@@ -1,8 +1,8 @@
 @echo off
-rem Prueba el modelo del auto (app\CarLine\carmodel.lua) sin abrir el juego.
-rem Uso: test-modelo.bat                      -> todos los autos de carrera
-rem      test-modelo.bat f1_2025_a525 ks_mazda_miata   -> esos autos
-rem      test-modelo.bat raw ks_mazda_miata tyres.ini   -> muestra un archivo de datos del auto
+rem Tests the car model (app\CarLine\carmodel.lua) without opening the game.
+rem Usage: test-modelo.bat                    -> all the race cars
+rem        test-modelo.bat f1_2025_a525 ks_mazda_miata   -> those cars
+rem        test-modelo.bat raw ks_mazda_miata tyres.ini   -> shows a data file of the car
 
 setlocal
 set "ROOT=%~dp0"
@@ -11,7 +11,7 @@ set "LIBS=C:\Users\agusb\ac-contentmanager\actools\AcManager\bin\x86\Release"
 set "OUT=%ROOT%tools\bin"
 
 if not exist "%LIBS%\AcTools.dll" (
-    echo Faltan las DLLs de Content Manager: correr C:\Users\agusb\ac-contentmanager\build.bat una vez.
+    echo The Content Manager DLLs are missing: run C:\Users\agusb\ac-contentmanager\build.bat once.
     exit /b 1
 )
 
