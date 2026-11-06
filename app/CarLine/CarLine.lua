@@ -1434,8 +1434,11 @@ function finishTrack(offsets)
   buildCorners()
   buildPalette()
 
-  -- learning on the optimal line is kept apart from learning on the AI line
-  saveKey = baseKey .. (offsets and '_opt' or '')
+  -- learning on the optimal line is kept apart from learning on the AI line, and learning on a wet road apart
+  -- from the dry one: what a corner allows in the dry (carried speeds of up to x1.5, the best lap) says nothing
+  -- about the rain, and with it applied the markers came far too late. Wet = a water step of 1 or more
+  -- (PAL.wetCur, set by readSides just before); PAL.rewet builds the track again when that changes.
+  saveKey = baseKey .. (offsets and '_opt' or '') .. ((PAL.wetCur and PAL.wetCur[1] >= 1) and '_wet' or '')
   loadLearning()
 end
 
