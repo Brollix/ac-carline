@@ -97,7 +97,10 @@ _G.ui = setmetatable({
   text = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
   textColored = function(s) uiCalls = uiCalls + 1 texts[#texts + 1] = tostring(s) end,
 }, { __index = function() return stub end })
-_G.io = { save = function(path, text) if tostring(path):find('line_') then _G.__savedLine = text end
+_G.io = { save = function(path, text)
+  _G.__paths = _G.__paths or {}
+  _G.__paths[#_G.__paths + 1] = tostring(path)
+  if tostring(path):find('line_') then _G.__savedLine = text end
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
   if tostring(path):find('probe.log') then _G.__probeLog = text end
   return true end, load = function() return nil end, open = function() return nil end }
@@ -210,5 +213,15 @@ if __carlineLog then
   end
   for l in __carlineLog:gmatch('[^\n]+') do
     if l:find('%[info%]') then print('    log: ' .. l:sub(1, 160)) end
+  end
+end
+
+-- the app swallows errors raised inside its protected calls, so the wet-road parts that fail silently are
+-- checked by what they leave behind
+local wet = tonumber(os.getenv and os.getenv('CARLINE_WET') or '0') or 0
+if wet > 0 then
+  -- the fake car holds more lateral g than the wet model predicts without sliding: live grip must go up
+  if not (__carlineLog and __carlineLog:find('grip bonus on a wet road', 1, true)) then
+    error('wet road: the live grip never went up (PAL.trackSlip does not reach its non-sliding branch)')
   end
 end
