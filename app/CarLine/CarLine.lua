@@ -18,160 +18,49 @@
 
 local CarModel = require('carmodel')
 local LineOpt = require('lineopt')
+local Log = require('cl_log')
+local Cfg = require('cl_cfg')
+local St = require('cl_state')
 
-local S = ac.storage({
-  show = true,
-  tab = 1,
-  style = 4,          -- 1 = blocks, 2 = arrows, 3 = solid line, 4 = chevrons
-  optimal = true,     -- draw the fastest line for this car (computed) instead of the track's AI line
-  edge = 0.2,         -- optimal line: room kept between the tyres and the track edge (m)
-  wetClear = 0.9,     -- distance kept between the tyres and the track edges with the road fully wet (m); the edges are slippery when wet
-  warnShare = 50,     -- yellow to orange warning before each brake point (red), % of the braking distance
-  -- shape of each style, in metres (stand = height of a red block standing up)
-  blkW = 0.55, blkL = 0.55, blkStand = 0.55,                 -- blocks
-  arrW = 0.66, arrL = 0.50, arrArm = 0.18, arrStand = 0.50,   -- arrows (every 2 m)
-  lineW = 0.33,                                              -- line
-  chvW = 1.10, chvL = 0.67, chvArm = 0.29, chvStand = 0.50,   -- chevrons
-  gap = 4,            -- chevrons: metres between them
-  colGo = rgb(0.05, 0.85, 0.00),     -- line colours: margin left
-  colWarn = rgb(1.00, 0.85, 0.00),   -- braking zone coming
-  colBrake = rgb(1.00, 0.04, 0.02),  -- brake now
-  gripMult = 1.00,    -- car data: lateral grip multiplier
-  brakeMult = 1.00,   -- car data: braking multiplier
-  calibrate = true,   -- car data: raise the model to the g-forces the car actually reaches
-  gripG = 1.50,       -- manual: mechanical lateral grip (g)
-  brakeG = 1.40,      -- manual: mechanical braking (g)
-  aero = 1.00,        -- manual: downforce multiplier
-  safety = 0.95,      -- corner speed margin (1.00 = on the limit)
-  brakeSafety = 0.95, -- braking margin (1.00 = braking at the limit)
-  ahead = 1500,       -- metres of line ahead
-  behind = 10,        -- metres of line behind
-  height = 0.06,      -- height above the asphalt (m)
-  bright = 1.0,       -- brightness (1 = looks white/saturated at any time of day, like an emissive light)
-  wetLoss = 0.80,     -- slick tyres: grip lost with the road fully covered in water (wet tyres lose 25% of that)
-  nightPreview = false, -- force the night brightness (to tune it in daylight)
-  nightBright = 3.0,  -- brightness at full night (blends from the day brightness through twilight)
-  domino = true,      -- red blocks stand up and fall when you brake
-  waveH = 0.5,        -- line style: how high the red part rises (m, 0 = flat)
-  brakeMark = true,   -- marker exactly at the brake point
-  markCol = rgb(0.75, 0.30, 1.00),   -- its colour (violet)
-  markW = 4.0,                       -- its diameter (m)
-  markX = 0, markY = 0, markF = 0,   -- its position against the line: to the right (m), up (m), forward (m)
-  markGear = true,                   -- the gear to drop to is written in the circle
-  markGearSize = 0.7,                -- size of that number, against the circle (1 = the old size)
-  markCount = 1,                     -- how many brake markers are drawn at once (the nearest ones)
-  markShrink = true,                 -- it fades as the braking still needed gets smaller
-  markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
-  hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
-  soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
-  probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)
-  configSeen = false, -- the CarLine window (all the settings) has been opened once: the HUD stops pointing at it
-  edgeLog = false,    -- wet edge test: log tyre slip by distance to the track edge to wetedge_*.log (Diagnostics)
-  fallSpeed = 10,     -- rise/fall animation speed
-  page = 1,
-})
-
--- Log: carline.log in the app folder (last 300 lines, kept between sessions). Each distinct error is written
--- once, not every frame. Errors that stop the app from loading at all happen before this runs: those are only
--- in Documents\Assetto Corsa\logs\custom_shaders_patch.log (logs.bat shows CarLine's lines from both).
-local Log = { lines = nil, seen = {}, lastError = nil }
-function Log.write(kind, text)
-  text = tostring(text)
-  local key = kind .. '|' .. text
-  if Log.seen[key] then return end
-  Log.seen[key] = true
-  local okDir, dir = pcall(function() return __dirname end)
-  local path = (okDir and type(dir) == 'string') and (dir .. '/carline.log') or nil
-  if not Log.lines then
-    Log.lines = {}
-    local okL, old = pcall(function() return path and io.load(path) end)
-    if okL and type(old) == 'string' then
-      for l in old:gmatch('[^\r\n]+') do Log.lines[#Log.lines + 1] = l end
-    end
-  end
-  local okT, stamp = pcall(os.date, '%Y-%m-%d %H:%M:%S')
-  local line = (okT and stamp or '?') .. ' [' .. kind .. '] ' .. text:gsub('\r?\n', '\n    ')
-  Log.lines[#Log.lines + 1] = line
-  while #Log.lines > 300 do table.remove(Log.lines, 1) end
-  if kind == 'error' then Log.lastError = text:match('^[^\n]*') end
-  if path then pcall(io.save, path, table.concat(Log.lines, '\n') .. '\n') end
-end
--- Runs fn and logs any error with its stack trace
-function Log.guard(where, fn, ...)
-  local ok, err = xpcall(fn, function(e) return debug and debug.traceback(tostring(e), 2) or tostring(e) end, ...)
-  if not ok then Log.write('error', where .. ': ' .. tostring(err)) end
-  return ok
-end
-
-local STEP = 2.0          -- metres between line points
-local AERO_C = 0.0016     -- extra accel per (m/s)^2 at aero = 1 (approx. GT3)
-local G = 9.81
-local VCAP = 420 / 3.6    -- above any car's top speed, so straights never turn red
+local S, C = Cfg.S, Cfg.C
+local STEP, AERO_C, G, VCAP, PAL_STEPS = Cfg.STEP, Cfg.AERO_C, Cfg.G, Cfg.VCAP, Cfg.PAL_STEPS
 local STYLE_NAMES = { 'Blocks', 'Arrows', 'Line', 'Chevrons' }
 local ROWS_PER_PAGE = 8
 
--- UI colours (muted, consistent)
-local C = {}
-C.green  = rgbm(0.30, 0.85, 0.40, 1)
-C.yellow = rgbm(1.00, 0.85, 0.20, 1)
-C.orange = rgbm(1.00, 0.55, 0.15, 1)
-C.red    = rgbm(1.00, 0.25, 0.20, 1)
-C.grey   = rgbm(0.62, 0.66, 0.64, 1)
-C.dim    = rgbm(0.62, 0.66, 0.64, 0.6)
-C.info   = rgbm(0.55, 0.85, 1.00, 1)
-C.title  = rgbm(0.80, 0.92, 0.84, 1)
-
-local N = 0
-local P, D, K, VT, VP, VPB, VTB = {}, {}, {}, {}, {}, {}, {}
+-- State shared with the other modules is in cl_state (St, owners table there). What is assigned is read as
+-- St.name; the tables that are only filled in place are aliased here under the same names.
+local P, D, K, VT, VP, VTB = St.P, St.D, St.K, St.VT, St.VP, St.VTB
+local VPB = {}
 -- P/DA/KA = AI line. PE/D/K = line actually drawn (AI line + your own corners).
-local PE, DA, KA = {}, {}, {}
-local SAX, SAZ = {}, {}         -- AI line sideways direction (for lateral offsets)
-local OFF = {}                  -- lateral offset of the drawn line from the AI line (m)
-local VTA, VPA = {}, {}         -- AI line at the limit (no safety margin) -> virtual time
+local PE, DA, KA = St.PE, St.DA, St.KA
+local SAX, SAZ = St.SAX, St.SAZ         -- AI line sideways direction (for lateral offsets)
+local OFF = St.OFF                  -- lateral offset of the drawn line from the AI line (m)
+local VTA = {}
+local VPA = St.VPA         -- AI line at the limit (no safety margin) -> virtual time
 -- Acceleration the car really has at full throttle, learned per 10 km/h (m/s^2)
-local ACCL = {}
-local accSmooth, vPrevAcc = 0, nil
-local vTopSeen = 0
-local aiLapT, aiLapErr = 0, 0     -- AI line virtual lap time and its uncertainty
-local bestLapMs = 0               -- your best lap with this car on this track
+local ACCL = St.ACCL
+local vPrevAcc = nil
+local aiLapErr = 0     -- uncertainty of the AI line virtual lap time
 local TMPT, TMPP = {}, {}
-C.violet = rgbm(0.72, 0.52, 1.00, 1)
 local OWN_MAX_DEV = 1.5         -- within this many metres of the AI line = "on the AI line"
-local GM = {}
+local GM = St.GM
 local BX, BY, BZ = {}, {}, {}
 local FX, FY, FZ = {}, {}, {}
 local SX, SZ = {}, {}
 local ANG = {}
 local Q1, Q2, Q3, Q4 = vec3(), vec3(), vec3(), vec3()
-local PAL = {}
+local PAL = St.pal
 local KC = {}             -- colour index of each drawn block, this frame
-local PAL_STEPS = 128      -- colour steps from clear to brake (fine enough that no banding or stair-steps show)
-local frameDt = 0.016
 
-local ready, err, built = false, nil, false
-local ci, v = 1, 0
-local brakeIn = nil
-local hudText, hudColor = '', C.green
-local nextCornerKmh, nextCornerDist = nil, nil
+local built = false
 
-local CORN = {}
-local ZONE = {}
-local saveKey = 'default'
-local learnMsg, learnMsgTime = '', -100
-local mapMinX, mapMaxX, mapMinZ, mapMaxZ = 0, 1, 0, 1
-local MX, MZ = {}, {}      -- track points rotated for the map
-local mapLayout = nil      -- cached label positions for the current map size
+local ZONE = St.ZONE
+local MX, MZ = St.MX, St.MZ      -- track points rotated for the map
 
 local applyLines   -- defined further down (needs the track build helpers)
 
-local function idx(i) return ((i - 1) % N) + 1 end
-local function fwdSteps(from, to) return (to - from) % N end
-
-local function field(obj, name)
-  local ok, val = pcall(function() return obj[name] end)
-  if ok then return val end
-  return nil
-end
+local idx, fwdSteps, field = St.idx, St.fwdSteps, St.field
+local setMsg = St.setMsg
 
 -- Shapes in metres: quads as { x1, y1, ..., x4, y4 }, x sideways, y forward from the line point.
 -- 3 (line) has no shape.
@@ -242,7 +131,7 @@ local function buildPalette()
 end
 
 local function buildGeometry()
-  for i = 1, N do
+  for i = 1, St.N do
     local a, b = PE[i], PE[idx(i + 1)]
     local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
     local lh = math.max(1e-4, math.sqrt(dx * dx + dz * dz))
@@ -255,20 +144,20 @@ local function buildGeometry()
 end
 
 -- Car model (carmodel.lua): lateral, braking and acceleration capability per speed
-local model, modelErr = nil, nil
-local CAL = { lat = 1, brake = 1 }   -- learned from the g-forces the car reaches (per car)
+local modelErr = nil
+local CAL = St.CAL   -- learned from the g-forces the car reaches (per car)
 
-local function usingCar() return model ~= nil end   -- grip, braking and acceleration always come from the car's data
+local function usingCar() return St.model ~= nil end   -- grip, braking and acceleration always come from the car's data
 
 -- Max lateral acceleration (m/s^2) at a speed
 local function latAcc(v)
-  if usingCar() then return model.lat(v) * S.gripMult * CAL.lat end
+  if usingCar() then return St.model.lat(v) * S.gripMult * CAL.lat end
   return S.gripG * G + AERO_C * S.aero * v * v
 end
 
 -- Max braking deceleration (m/s^2) at a speed
 local function brakeAcc(v)
-  if usingCar() then return model.brake(v) * S.brakeMult * CAL.brake end
+  if usingCar() then return St.model.brake(v) * S.brakeMult * CAL.brake end
   return S.brakeG * G + AERO_C * S.aero * v * v
 end
 
@@ -276,16 +165,16 @@ local function accelAt(v)
   local b = math.floor(v * 3.6 / 10)
   local a = ACCL[b]
   if a and a > 0.3 then return a end
-  if usingCar() then return model.accel(v) end
+  if usingCar() then return St.model.accel(v) end
   -- default until learned: roughly a GT3 (about 0.9 g low down, fading near top speed)
-  local vt = math.max(60, vTopSeen > 40 and vTopSeen * 1.03 or 300 / 3.6)
+  local vt = math.max(60, St.vTopSeen > 40 and St.vTopSeen * 1.03 or 300 / 3.6)
   return math.max(0.3, 0.9 * G * (1 - (v / vt) ^ 2))
 end
 
 -- Highest speed where the available lateral grip covers the curvature (k * v^2)
 local function cornerSpeed(k, mult)
   -- on a wet road the car model also gives a top speed for the straights (aquaplaning)
-  local cap = (usingCar() and model and model.vWetCap) or VCAP
+  local cap = (usingCar() and St.model and St.model.vWetCap) or VCAP
   if cap > VCAP then cap = VCAP end
   if latAcc(cap) * mult >= k * cap * cap then return cap end
   local lo, hi = 0, cap
@@ -302,14 +191,14 @@ end
 -- gs scales grip and braking (used to estimate the uncertainty).
 local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   gs = gs or 1
-  for i = 1, N do
+  for i = 1, St.N do
     local gm = (useGM and (GM[i] or 1) or 1) * gs
     local vmax = cornerSpeed(kk[i], sf * gm)
     vt[i] = vmax
     vp[i] = vmax
   end
   for _ = 1, 2 do
-    for i = N, 1, -1 do
+    for i = St.N, 1, -1 do
       local nv = vp[idx(i + 1)]
       local a = sb * gs * brakeAcc(nv) * ((useGM and PAL.bm and PAL.bm[i]) or 1)
       local lim = math.sqrt(nv * nv + 2 * a * dd[i])
@@ -318,7 +207,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   end
   if withAccel then
     for _ = 1, 2 do
-      for i = 1, N do
+      for i = 1, St.N do
         local pv = vp[i]
         local j = idx(i + 1)
         local lim = math.sqrt(pv * pv + 2 * accelAt(pv) * dd[i])
@@ -330,7 +219,7 @@ end
 
 local function lapTimeOf(vp, dd)
   local t = 0
-  for i = 1, N do t = t + dd[i] / math.max(1, vp[i]) end
+  for i = 1, St.N do t = t + dd[i] / math.max(1, vp[i]) end
   return t
 end
 
@@ -338,7 +227,7 @@ end
 local function computeProfile()
   profileInto(VT, VP, K, D, S.safety, S.brakeSafety, true)
   profileInto(VTA, VPA, KA, DA, 1.0, 1.0, true, true)
-  aiLapT = lapTimeOf(VPA, DA)
+  St.aiLapT = lapTimeOf(VPA, DA)
   -- uncertainty: same lap with grip/braking 7% lower and higher
   profileInto(TMPT, TMPP, KA, DA, 1.0, 1.0, true, true, 0.93)
   local slow = lapTimeOf(TMPP, DA)
@@ -399,20 +288,13 @@ local function readFile(path)
 end
 
 local function learnPath(suffix)
-  return dataFolder() .. '/learn_' .. saveKey .. (suffix or '') .. '.txt'
-end
-
-local function setMsg(m)
-  learnMsg = m
-  learnMsgTime = os.clock()
+  return dataFolder() .. '/learn_' .. St.saveKey .. (suffix or '') .. '.txt'
 end
 
 ---------------------------------------------------------------------------
 -- Car model: built from the car's data, rebuilt when live inputs change
 ---------------------------------------------------------------------------
 
-local carId = 'car'
-local modelInputs = {}
 local calCheckTime, modelCheckTime = 0, 0
 local rebuildModel, loadCalibration, resetCalibration, trackCalibration, applyCalibration
 
@@ -482,16 +364,16 @@ function rebuildModel(car, force)
   local o = liveInputs(car)
   local key = inputsKey(o)
   if key == modelKey and not force then return false end
-  modelKey, modelInputs = key, o
+  modelKey, St.modelInputs = key, o
   local ok, m, e = pcall(CarModel.build, carSource(), o)
   if ok and m then
-    model, modelErr = m, nil
+    St.model, modelErr = m, nil
     local i = m.info
     Log.write('info', string.format('car model %s: %s, %.0f kg, mu %.2f/%.2f, ClA %.2f, CdA %.2f, ABS %s, top %.0f km/h, grip used %.3f (wet tyre %s), aquaplaning from %.0f km/h, wet top speed %s (inputs %s)',
-      carId, tostring(i.compound), i.mass, i.muF, i.muR, i.claF + i.claR, i.cda, tostring(i.abs), m.vTop * 3.6,
+      St.carId, tostring(i.compound), i.mass, i.muF, i.muR, i.claF + i.claR, i.cda, tostring(i.abs), m.vTop * 3.6,
       i.gripUsed or 0, tostring(i.wetTyre), (i.vHydro or 0) * 3.6,
       m.vWetCap and string.format('%.0f km/h', m.vWetCap * 3.6) or 'none', key))
-    Log.write('info', 'compounds ' .. carId .. ': ' .. tostring(i.compounds))
+    Log.write('info', 'compounds ' .. St.carId .. ': ' .. tostring(i.compounds))
     if m.gearFor then
       local t = {}
       for _, kmh in ipairs({ 50, 80, 110, 150, 200, 250 }) do
@@ -501,13 +383,13 @@ function rebuildModel(car, force)
       Log.write('info', 'gear for a corner at ' .. table.concat(t, ', '))
     end
   else
-    model, modelErr = nil, tostring(ok and e or m)
-    Log.write('error', 'car model ' .. carId .. ': ' .. modelErr)
+    St.model, modelErr = nil, tostring(ok and e or m)
+    Log.write('error', 'car model ' .. St.carId .. ': ' .. modelErr)
   end
   return true
 end
 
-local function calPath() return dataFolder() .. '/calib_' .. sanitize(carId) .. '.txt' end
+local function calPath() return dataFolder() .. '/calib_' .. sanitize(St.carId) .. '.txt' end
 
 function loadCalibration()
   CAL.lat, CAL.brake = 1, 1
@@ -532,21 +414,21 @@ end
 
 -- Records the highest g-forces the car holds for a moment (kerbs, bumps and crashes filtered out)
 function trackCalibration(car, dt)
-  if not model or not S.calibrate then return end
+  if not St.model or not S.calibrate then return end
   if field(ac.getSim(), 'isPaused') then return end
   local acc = field(car, 'acceleration')
   local wo = field(car, 'wheelsOutside')
-  if not acc or v < 12 or (type(wo) == 'number' and wo > 0) then
+  if not acc or St.v < 12 or (type(wo) == 'number' and wo > 0) then
     latF, brkF = 0, 0
     return
   end
   local k = math.min(1, dt / 0.35)
   latF = latF + (math.abs(acc.x) * G - latF) * k
   local brk = field(car, 'brake') or 0
-  brkF = brkF + ((brk > 0.5 and math.max(0, -accSmooth) or 0) - brkF) * k
-  local b = math.floor(v * 3.6 / 10)
-  if latF > (SEEN_LAT[b] or 0) and latF < model.lat(v) * CAL_MAX then SEEN_LAT[b] = latF end
-  if brkF > (SEEN_BRK[b] or 0) and brkF < model.brake(v) * CAL_MAX then SEEN_BRK[b] = brkF end
+  brkF = brkF + ((brk > 0.5 and math.max(0, -St.accSmooth) or 0) - brkF) * k
+  local b = math.floor(St.v * 3.6 / 10)
+  if latF > (SEEN_LAT[b] or 0) and latF < St.model.lat(St.v) * CAL_MAX then SEEN_LAT[b] = latF end
+  if brkF > (SEEN_BRK[b] or 0) and brkF < St.model.brake(St.v) * CAL_MAX then SEEN_BRK[b] = brkF end
 end
 
 local function seenRatio(seen, fn)
@@ -560,9 +442,9 @@ end
 
 -- Raises the model when the car does more than it predicts. Returns true if it changed.
 function applyCalibration()
-  if not model then return false end
-  local lat = math.max(CAL.lat, seenRatio(SEEN_LAT, model.lat))
-  local brake = math.max(CAL.brake, seenRatio(SEEN_BRK, model.brake))
+  if not St.model then return false end
+  local lat = math.max(CAL.lat, seenRatio(SEEN_LAT, St.model.lat))
+  local brake = math.max(CAL.brake, seenRatio(SEEN_BRK, St.model.brake))
   if lat - CAL.lat < 0.01 and brake - CAL.brake < 0.01 then return false end
   CAL.lat, CAL.brake = lat, brake
   saveCalibration()
@@ -573,12 +455,12 @@ end
 end
 
 local function applyGM()
-  for i = 1, N do GM[i] = 1 end
+  for i = 1, St.N do GM[i] = 1 end
   -- braking factor per point (learned: how much harder than the model you really slow down before a corner)
   local bm = PAL.bm
   if not bm then bm = {} PAL.bm = bm end
-  for i = 1, N do bm[i] = 1 end
-  for _, c in ipairs(CORN) do
+  for i = 1, St.N do bm[i] = 1 end
+  for _, c in ipairs(St.CORN) do
     if (c.bmult or 1) > 1.0001 then
       for o = -c.zsOff, 0 do
         local j = idx(c.m + o)
@@ -586,7 +468,7 @@ local function applyGM()
       end
     end
   end
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     if math.abs(c.mult - 1) > 1e-4 then
       local taper = 8
       for o = -c.infL - taper, c.infR + taper do
@@ -623,17 +505,17 @@ local function brakeShift(c)
 end
 
 local function serialize()
-  local t = { 'N;' .. N }
-  for _, c in ipairs(CORN) do
+  local t = { 'N;' .. St.N }
+  for _, c in ipairs(St.CORN) do
     t[#t + 1] = string.format('%d;%.5f;%d;%d;%.3f;%.4f;%.4f;%d;%.4f;%.4f;%.4f;%d;%d;%.4f', c.m, c.mult, c.passes,
       c.clean, c.bestV, c.bestT, c.baseSum, c.baseN, c.lastT, c.ownT, c.aiBestT, c.useOwn and 1 or 0, c.ownStart or 0,
       c.bmult or 1)
   end
   local acc = {}
   for b = 0, 40 do acc[#acc + 1] = string.format('%.3f', ACCL[b] or 0) end
-  t[#t + 1] = 'A;' .. string.format('%.2f', vTopSeen) .. ';' .. table.concat(acc, ',')
-  t[#t + 1] = 'B;' .. string.format('%d', bestLapMs)
-  for _, c in ipairs(CORN) do
+  t[#t + 1] = 'A;' .. string.format('%.2f', St.vTopSeen) .. ';' .. table.concat(acc, ',')
+  t[#t + 1] = 'B;' .. string.format('%d', St.bestLapMs)
+  for _, c in ipairs(St.CORN) do
     if c.own then
       local parts = {}
       for i2, o in ipairs(c.own) do parts[i2] = string.format('%.2f', o) end
@@ -647,9 +529,9 @@ local function deserialize(text)
   if not text then return false end
   local lines = {}
   for line in text:gmatch('[^\r\n]+') do lines[#lines + 1] = line end
-  if #lines == 0 or lines[1] ~= 'N;' .. N then return false end
+  if #lines == 0 or lines[1] ~= 'N;' .. St.N then return false end
   local byM = {}
-  for _, c in ipairs(CORN) do byM[c.m] = c end
+  for _, c in ipairs(St.CORN) do byM[c.m] = c end
   for li = 2, #lines do
     local f = {}
     for part in lines[li]:gmatch('[^;]+') do f[#f + 1] = part end
@@ -669,7 +551,7 @@ local function deserialize(text)
       c.ownStart = tonumber(f[13]) or 0
       c.bmult = tonumber(f[14]) or 1
     elseif f[1] == 'A' and f[2] and f[3] then
-      vTopSeen = tonumber(f[2]) or 0
+      St.vTopSeen = tonumber(f[2]) or 0
       local b = 0
       for num in f[3]:gmatch('[^,]+') do
         local a = tonumber(num) or 0
@@ -677,7 +559,7 @@ local function deserialize(text)
         b = b + 1
       end
     elseif f[1] == 'B' and f[2] then
-      bestLapMs = tonumber(f[2]) or 0
+      St.bestLapMs = tonumber(f[2]) or 0
     elseif f[1] == 'L' and f[2] and f[3] then
       local cc = byM[tonumber(f[2])]
       if cc then
@@ -686,7 +568,7 @@ local function deserialize(text)
       end
     end
   end
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     if c.useOwn and not c.own then c.useOwn = false end
   end
   return true
@@ -697,17 +579,17 @@ local function saveLearning(suffix)
 end
 
 local function resetCorners()
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     c.mult, c.passes, c.clean, c.bestV, c.last = 1, 0, 0, 0, ''
     c.bmult, c.pend = 1, nil
     c.bestT, c.baseSum, c.baseN, c.lastT, c.lastDelta = 0, 0, 0, 0, nil
     c.ownT, c.aiBestT, c.useOwn, c.own, c.ownStart, c.aiVirtT = 0, 0, false, nil, 0, 0
   end
-  bestLapMs = 0
+  St.bestLapMs = 0
 end
 
 local function resetLines()
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     c.ownT, c.useOwn, c.own, c.ownStart = 0, false, nil, 0
   end
 end
@@ -722,10 +604,10 @@ local function loadLearning(suffix)
 end
 
 local function buildCorners()
-  CORN = {}
-  for i = 1, N do ZONE[i] = nil end
+  St.CORN = {}
+  for i = 1, St.N do ZONE[i] = nil end
   local win = math.floor(60 / STEP)
-  for i = 1, N do
+  for i = 1, St.N do
     local vi = VT[i]
     if vi < 240 / 3.6 then
       local isMin = true
@@ -742,24 +624,24 @@ local function buildCorners()
           if vo > before then before = vo end
         end
         if before > vi * 1.12 then
-          CORN[#CORN + 1] = { m = i, mult = 1, bmult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = before,
+          St.CORN[#St.CORN + 1] = { m = i, mult = 1, bmult = 1, passes = 0, clean = 0, bestV = 0, last = '', vEntry = before,
             bestT = 0, baseSum = 0, baseN = 0, lastT = 0,
             ownT = 0, aiBestT = 0, useOwn = false, own = nil, ownStart = 0, aiVirtT = 0 }
         end
       end
     end
   end
-  table.sort(CORN, function(a, b) return a.m < b.m end)
-  local nC = #CORN
+  table.sort(St.CORN, function(a, b) return a.m < b.m end)
+  local nC = #St.CORN
   local cum, acc = {}, 0
-  for i = 1, N do cum[i] = acc acc = acc + D[i] end
-  for id, c in ipairs(CORN) do
+  for i = 1, St.N do cum[i] = acc acc = acc + D[i] end
+  for id, c in ipairs(St.CORN) do
     c.id = id
     c.km = cum[c.m] / 1000
-    local prev = CORN[((id - 2) % nC) + 1]
-    local nxt = CORN[(id % nC) + 1]
-    local gapPrev = nC > 1 and fwdSteps(prev.m, c.m) or N
-    local gapNext = nC > 1 and fwdSteps(c.m, nxt.m) or N
+    local prev = St.CORN[((id - 2) % nC) + 1]
+    local nxt = St.CORN[(id % nC) + 1]
+    local gapPrev = nC > 1 and fwdSteps(prev.m, c.m) or St.N
+    local gapNext = nC > 1 and fwdSteps(c.m, nxt.m) or St.N
     c.zsOff = math.min(math.floor(250 / STEP), math.floor(gapPrev / 2))
     c.zeOff = math.min(math.floor(80 / STEP), math.floor(gapNext / 2) - 1)
     local lim = VT[c.m] * 1.25
@@ -771,7 +653,6 @@ local function buildCorners()
   end
 end
 
-local pass = nil
 local prevCi = nil
 
 -- Seconds saved in this corner since learning started (baseline = avg of first 3 clean passes)
@@ -782,7 +663,7 @@ end
 
 local function totalGain()
   local sum, n = 0, 0
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     local g = cornerGain(c)
     if g then sum, n = sum + g, n + 1 end
   end
@@ -913,7 +794,7 @@ end
 -- indexes. Empty when the game gives none: then the apex of each next corner is the checkpoint.
 function LRN.splits()
   local now = os.clock()
-  if PAL.spl and PAL.splN == N and (#PAL.spl > 0 or now - (PAL.splAt or 0) < 10) then return PAL.spl end
+  if PAL.spl and PAL.splN == St.N and (#PAL.spl > 0 or now - (PAL.splAt or 0) < 10) then return PAL.spl end
   local out = {}
   local okS, sim = pcall(ac.getSim)
   local t = okS and sim and sim.lapSplits
@@ -921,10 +802,10 @@ function LRN.splits()
     local okN, n = pcall(function() return #t end)
     for i = 0, (okN and n or 0) do
       local okV, x = pcall(function() return t[i] end)
-      if okV and type(x) == 'number' and x > 0.01 and x < 0.99 then out[#out + 1] = idx(math.floor(x * N) + 1) end
+      if okV and type(x) == 'number' and x > 0.01 and x < 0.99 then out[#out + 1] = idx(math.floor(x * St.N) + 1) end
     end
   end
-  PAL.spl, PAL.splN, PAL.splAt = out, N, now
+  PAL.spl, PAL.splN, PAL.splAt = out, St.N, now
   return out
 end
 
@@ -934,7 +815,7 @@ function LRN.sectorStep(nSplits) return math.min(0.5, 2 * (1 - LRN.W_APEX) / (nS
 -- A checkpoint was passed cleanly: every pending update (except the corner being driven) gains weight.
 function LRN.advance(except, step)
   local any = false
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     local pd = c.pend
     if pd and c ~= except then
       pd.w = math.min(1, pd.w + (step or LRN.W_STEP))
@@ -948,7 +829,7 @@ end
 -- Lap completed: everything pending is confirmed. True if there was anything.
 function LRN.confirmAll()
   local any = false
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     if c.pend then
       c.pend.w = 1
       LRN.settle(c)
@@ -970,11 +851,11 @@ local function evaluatePass(p)
   -- carline.log: the gear the brake marker suggested for this corner against what the driver did, to tune the rule.
   -- "line apex" is the speed the suggestion was made for; "model at your min" is what the rule says for the speed
   -- you really reached, so a wrong apex speed and a wrong rule can be told apart
-  if usingCar() and model.gearFor and p.minV < 1e8 then
+  if usingCar() and St.model.gearFor and p.minV < 1e8 then
     pcall(function()
       local vLine = PAL.apexSpeed(idx(c.m - c.zsOff))
-      local gLine, rLine = model.gearFor(vLine)
-      local gYou, rYou = model.gearFor(p.minV)
+      local gLine, rLine = St.model.gearFor(vLine)
+      local gYou, rYou = St.model.gearFor(p.minV)
       Log.write('gear', string.format('C%d: marker %s (line apex %.0f km/h, %.0f rpm) | you: min %.0f km/h, in gear %s | model at your min: %s (%.0f rpm)%s',
         c.id, tostring(gLine), vLine * 3.6, rLine or 0, p.minV * 3.6, tostring(p.gear), tostring(gYou), rYou or 0,
         (p.off or p.spin) and ' | off/spin' or ''))
@@ -1054,24 +935,24 @@ function PAL.othersOnTrack()
 end
 
 local function trackLearning(car)
-  if #CORN == 0 then prevCi = ci return end
+  if #St.CORN == 0 then prevCi = St.ci return end
   -- finish line crossed: what was learned this lap is confirmed
-  if prevCi and prevCi > N * 0.9 and ci < N * 0.1 and LRN.confirmAll() then
+  if prevCi and prevCi > St.N * 0.9 and St.ci < St.N * 0.1 and LRN.confirmAll() then
     applyGM()
     computeProfile()
     saveLearning()
     setMsg('Lap complete: learning confirmed')
   end
   if prevCi then
-    local d = fwdSteps(prevCi, ci)
-    if d > 40 and d < N - 5 then pass = nil end
+    local d = fwdSteps(prevCi, St.ci)
+    if d > 40 and d < St.N - 5 then St.pass = nil end
     -- a sector split crossed: pending updates gain weight
     local spl = LRN.splits()
     if #spl > 0 and d > 0 and d < 20 then
       for _, s in ipairs(spl) do
         local ds = fwdSteps(prevCi, s)
         if ds >= 1 and ds <= d then
-          if LRN.advance(pass and pass.c, LRN.sectorStep(#spl)) then
+          if LRN.advance(St.pass and St.pass.c, LRN.sectorStep(#spl)) then
             applyGM()
             computeProfile()
           end
@@ -1080,73 +961,73 @@ local function trackLearning(car)
       end
     end
   end
-  prevCi = ci
+  prevCi = St.ci
 
   local inPit = field(car, 'isInPitlane') or field(car, 'isInPit')
-  local z = ZONE[ci]
-  if pass and z ~= pass.c.id then
-    local c = pass.c
-    local off = fwdSteps(c.m, ci)
-    if pass.valid and off > 0 and off <= c.zeOff + 20 then evaluatePass(pass) end
-    pass = nil
+  local z = ZONE[St.ci]
+  if St.pass and z ~= St.pass.c.id then
+    local c = St.pass.c
+    local off = fwdSteps(c.m, St.ci)
+    if St.pass.valid and off > 0 and off <= c.zeOff + 20 then evaluatePass(St.pass) end
+    St.pass = nil
   end
-  if not pass and z and not inPit then
-    local c = CORN[z]
-    local back = fwdSteps(ci, c.m)
-    pass = { c = c, valid = back >= c.zsOff - 15 and v > 8, minV = 1e9, off = false, spin = false,
+  if not St.pass and z and not inPit then
+    local c = St.CORN[z]
+    local back = fwdSteps(St.ci, c.m)
+    St.pass = { c = c, valid = back >= c.zsOff - 15 and St.v > 8, minV = 1e9, off = false, spin = false,
       timing = false, t = 0, rec = {}, vrec = {}, maxDev = 0 }
   end
-  if pass then
+  if St.pass then
     -- a car on track during this pass (it can appear mid-corner): no speed learning from it, the lateral line still learns
-    if S.soloOnly and PAL.othersOnTrack() > 0 then pass.traffic = true end
+    if S.soloOnly and PAL.othersOnTrack() > 0 then St.pass.traffic = true end
     -- speed at every point of the zone (for the braking factor), and the apex: the provisional update
-    local ka = fwdSteps(pass.c.m, ci)
-    if ka > N / 2 then ka = ka - N end
-    pass.vrec[ka] = v
-    if ka >= 0 and not pass.apex then
-      pass.apex = true
-      if pass.valid and not pass.traffic and not (pass.off or pass.spin) and pass.minV < 1e8 then
-        local changed = LRN.provisional(pass.c, pass)
-        local adv = #LRN.splits() == 0 and LRN.advance(pass.c)   -- no sectors: the next apexes are the checkpoints
+    local ka = fwdSteps(St.pass.c.m, St.ci)
+    if ka > St.N / 2 then ka = ka - St.N end
+    St.pass.vrec[ka] = St.v
+    if ka >= 0 and not St.pass.apex then
+      St.pass.apex = true
+      if St.pass.valid and not St.pass.traffic and not (St.pass.off or St.pass.spin) and St.pass.minV < 1e8 then
+        local changed = LRN.provisional(St.pass.c, St.pass)
+        local adv = #LRN.splits() == 0 and LRN.advance(St.pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
           applyGM()
           computeProfile()
-          if changed then setMsg(string.format('C%d: line updated (provisional)', pass.c.id)) end
+          if changed then setMsg(string.format('C%d: line updated (provisional)', St.pass.c.id)) end
         end
       end
     end
     -- record where you are relative to the AI line (lateral offset, metres)
     local pos = field(car, 'position')
     if pos then
-      local k = fwdSteps(pass.c.m, ci)
-      if k > N / 2 then k = k - N end
-      local lat = (pos.x - P[ci].x) * SAX[ci] + (pos.z - P[ci].z) * SAZ[ci]
-      pass.rec[k] = lat
-      if pass.timing and math.abs(lat) > pass.maxDev then pass.maxDev = math.abs(lat) end
+      local k = fwdSteps(St.pass.c.m, St.ci)
+      if k > St.N / 2 then k = k - St.N end
+      local lat = (pos.x - P[St.ci].x) * SAX[St.ci] + (pos.z - P[St.ci].z) * SAZ[St.ci]
+      St.pass.rec[k] = lat
+      if St.pass.timing and math.abs(lat) > St.pass.maxDev then St.pass.maxDev = math.abs(lat) end
     end
     -- corner timer: starts at a fixed gate so every pass measures the same stretch
     local paused = field(ac.getSim(), 'isPaused')
-    if pass.timing then
-      if not paused then pass.t = pass.t + frameDt end
-    elseif pass.valid and fwdSteps(ci, pass.c.m) <= pass.c.zsOff - 16 then
-      pass.timing = true
-      pass.t = 0
+    if St.pass.timing then
+      if not paused then St.pass.t = St.pass.t + St.frameDt end
+    elseif St.pass.valid and fwdSteps(St.ci, St.pass.c.m) <= St.pass.c.zsOff - 16 then
+      St.pass.timing = true
+      St.pass.t = 0
     end
-    if v < pass.minV then pass.minV = v pass.gear = field(car, 'gear') end   -- the gear at the slowest point, for carline.log
+    if St.v < St.pass.minV then St.pass.minV = St.v St.pass.gear = field(car, 'gear') end   -- the gear at the slowest point, for carline.log
     local wo = field(car, 'wheelsOutside')
-    if type(wo) == 'number' and wo >= 4 then pass.off = true end
-    if v > 11 then
+    if type(wo) == 'number' and wo >= 4 then St.pass.off = true end
+    if St.v > 11 then
       local look, vel = field(car, 'look'), field(car, 'velocity')
       if look and vel then
         local ll = math.sqrt(look.x * look.x + look.z * look.z)
         local vl = math.sqrt(vel.x * vel.x + vel.z * vel.z)
         if ll > 1e-3 and vl > 1e-3 then
           local cosA = (look.x * vel.x + look.z * vel.z) / (ll * vl)
-          if cosA < 0.82 then pass.spin = true end
+          if cosA < 0.82 then St.pass.spin = true end
         end
       end
     end
-    if inPit then pass.valid = false end
+    if inPit then St.pass.valid = false end
   end
 end
 
@@ -1158,7 +1039,7 @@ end
 local function curvature(pts, out)
   local w = math.max(2, math.floor(8 / STEP + 0.5))
   local raw = {}
-  for i = 1, N do
+  for i = 1, St.N do
     local a, b, c = pts[idx(i - w)], pts[i], pts[idx(i + w)]
     local abx, abz = b.x - a.x, b.z - a.z
     local acx, acz = c.x - a.x, c.z - a.z
@@ -1170,7 +1051,7 @@ local function curvature(pts, out)
     local den = la * lb * lc
     raw[i] = den > 1e-6 and (2 * cross / den) or 0
   end
-  for i = 1, N do
+  for i = 1, St.N do
     local sum = 0
     for o = -w, w do sum = sum + raw[idx(i + o)] end
     out[i] = sum / (2 * w + 1)
@@ -1179,8 +1060,8 @@ end
 
 -- Builds the drawn line: AI line, replaced by your own line in corners where it won
 applyLines = function()
-  for i = 1, N do OFF[i] = 0 end
-  for _, c in ipairs(CORN) do
+  for i = 1, St.N do OFF[i] = 0 end
+  for _, c in ipairs(St.CORN) do
     if c.useOwn and c.own then
       local n = #c.own
       for t = 1, n do
@@ -1191,7 +1072,7 @@ applyLines = function()
     end
   end
   local down = vec3(0, -1, 0)
-  for i = 1, N do
+  for i = 1, St.N do
     local o = OFF[i]
     if o ~= 0 then
       local p = P[i] + vec3(SAX[i] * o, 0, SAZ[i] * o)
@@ -1202,7 +1083,7 @@ applyLines = function()
       PE[i] = P[i]
     end
   end
-  for i = 1, N do D[i] = math.max(0.1, (PE[idx(i + 1)] - PE[i]):length()) end
+  for i = 1, St.N do D[i] = math.max(0.1, (PE[idx(i + 1)] - PE[i]):length()) end
   curvature(PE, K)
   buildGeometry()
 end
@@ -1213,7 +1094,7 @@ end
 
 -- State shared with the rest of the app. line: car-optimal offsets from the AI line (nil = drawing the AI
 -- line); stage: 'smooth' or 'refined'; hasSides: the track has edge data.
-local opt = { line = nil, stage = nil, hasSides = false, co = nil, progress = 0, status = '', lapAI = 0, lapOpt = 0 }
+local opt = St.opt
 local buildTrack, finishTrack, readSides, startOptimizer, stepOptimizer
 
 -- The rest of this section is in a do ... end block (LuaJIT: at most 200 locals alive at once)
@@ -1236,12 +1117,12 @@ local function sampleTrack()
       prev = p
     end
   end
-  N = math.max(200, math.floor(len / STEP))
+  St.N = math.max(200, math.floor(len / STEP))
 
   local down = vec3(0, -1, 0)
   local spread = 0
-  for i = 1, N do
-    local p = ac.trackProgressToWorldCoordinate((i - 1) / N)
+  for i = 1, St.N do
+    local p = ac.trackProgressToWorldCoordinate((i - 1) / St.N)
     local ok, hit = pcall(physics.raycastTrack, p + vec3(0, 3, 0), down, 8)
     if ok and type(hit) == 'number' and hit >= 0 then
       p = p + vec3(0, 3 - hit, 0)
@@ -1253,7 +1134,7 @@ local function sampleTrack()
   if spread < 50 then
     error('This track has no AI line (fast_lane.ai). Try another track or layout.')
   end
-  for i = 1, N do
+  for i = 1, St.N do
     local b = PA[idx(i + 1)]
     local dx, dz = b.x - PA[i].x, b.z - PA[i].z
     local lh = math.max(1e-4, math.sqrt(dx * dx + dz * dz))
@@ -1266,9 +1147,9 @@ end
 -- Drive the same stretch dry and wet and compare: it shows whether the surface data differs where puddles gather
 -- (it may not: water is a global number).
 function PAL.surfaceProbe(car)
-  if v < 10 or not PA[ci] then return end
-  if PAL.probeAt and fwdSteps(PAL.probeAt, ci) < 15 then return end
-  PAL.probeAt = ci
+  if St.v < 10 or not PA[St.ci] then return end
+  if PAL.probeAt and fwdSteps(PAL.probeAt, St.ci) < 15 then return end
+  PAL.probeAt = St.ci
   if PAL.probeLib == nil then
     local okL, lib = pcall(require, 'shared/sim/surfaces')
     PAL.probeLib = okL and lib or false
@@ -1276,7 +1157,7 @@ function PAL.surfaceProbe(car)
   local lib = PAL.probeLib
   if not lib then return end
   local down = vec3(0, -1, 0)
-  local base, sx, sz = PA[ci], SAXA[ci], SAZA[ci]
+  local base, sx, sz = PA[St.ci], SAXA[St.ci], SAZA[St.ci]
   local parts = {}
   for k = -8, 8 do
     local o = k * 1.5
@@ -1289,14 +1170,14 @@ function PAL.surfaceProbe(car)
   local function f(k) local x = okS and sim and field(sim, k) return type(x) == 'number' and x or -1 end
   local lines = PAL.probeLines
   if not lines then lines = {} PAL.probeLines = lines end
-  lines[#lines + 1] = string.format('%s #%d water %.2f wetness %.2f rain %.2f grip %.3f | %s', os.date('%H:%M:%S'), ci,
+  lines[#lines + 1] = string.format('%s #%d water %.2f wetness %.2f rain %.2f grip %.3f | %s', os.date('%H:%M:%S'), St.ci,
     f('rainWater'), f('rainWetness'), f('rainIntensity'), f('roadGrip'), table.concat(parts, ' | '))
   while #lines > 600 do table.remove(lines, 1) end
   local now = os.clock()
   if now - (PAL.probeSave or -99) > 10 then
     PAL.probeSave = now
     pcall(io.save, dataFolder() .. '/probe.log',
-      'track ' .. tostring(baseKey) .. '  car ' .. tostring(carId) .. '\n' .. table.concat(lines, '\n') .. '\n')
+      'track ' .. tostring(baseKey) .. '  car ' .. tostring(St.carId) .. '\n' .. table.concat(lines, '\n') .. '\n')
   end
 end
 
@@ -1328,8 +1209,8 @@ function PAL.edgeFlush(E)
   end)
   local out = {
     string.format('wet edge test  track %s  car %s  wet distance from the edges %.2f m (wetClear), edge %.2f m, wet tyre %s, grip used %s',
-      tostring(baseKey), tostring(carId), E.setting, S.edge, tostring(model and model.info.wetTyre),
-      model and model.info.gripUsed and string.format('%.3f', model.info.gripUsed) or 'n/a'),
+      tostring(baseKey), tostring(St.carId), E.setting, S.edge, tostring(St.model and St.model.info.wetTyre),
+      St.model and St.model.info.gripUsed and string.format('%.3f', St.model.info.gripUsed) or 'n/a'),
     'clear = metres between the outer tyre and the nearest track edge. slip = share of the time the worst tyre had',
     'ndSlip above 1.2. nd = its average. vs model = lateral g held over the model prediction (1.00 = as predicted).',
     'Compare the same load band across clearances: if the edge is slippery, slip and nd go up as clear goes down.',
@@ -1346,7 +1227,7 @@ function PAL.edgeFlush(E)
 end
 
 function PAL.edgeTelemetry(car, dt)
-  if not (opt.hasSides and PAL.edgeP and PA[ci] and model) then return end
+  if not (opt.hasSides and PAL.edgeP and PA[St.ci] and St.model) then return end
   if dt <= 0 or dt > 0.5 or field(ac.getSim(), 'isPaused') then return end
   local E = PAL.edgeT
   if E and E.setting ~= S.wetClear then PAL.edgeFlush(E) E = nil end     -- another setting: another file
@@ -1355,7 +1236,7 @@ function PAL.edgeTelemetry(car, dt)
       lapSec = 0, lapSlip = 0, lapWater = 0, save = os.clock() }
     PAL.edgeT = E
   end
-  local water = modelInputs and modelInputs.water or 0
+  local water = St.modelInputs and St.modelInputs.water or 0
 
   -- one line per lap
   local lc = field(car, 'lapCount')
@@ -1372,15 +1253,15 @@ function PAL.edgeTelemetry(car, dt)
 
   local acc, pos = field(car, 'acceleration'), field(car, 'position')
   local wo = field(car, 'wheelsOutside')
-  if not acc or not pos or v < 12 or (type(wo) == 'number' and wo > 0) then E.lat = 0 return end
+  if not acc or not pos or St.v < 12 or (type(wo) == 'number' and wo > 0) then E.lat = 0 return end
   E.lat = E.lat + (math.abs(acc.x) * G - E.lat) * math.min(1, dt / 0.35)
   local cond = water >= 0.3 and 'wet' or (water < 0.05 and 'dry' or nil)
   if not cond or (field(car, 'brake') or 0) > 0.3 then return end
   local latG = E.lat / G
   if latG < PAL.LOAD_CUTS[1] then return end
 
-  local o = (pos.x - PA[ci].x) * SAXA[ci] + (pos.z - PA[ci].z) * SAZA[ci]
-  local clear = math.min(PAL.edgeP[ci] - o, PAL.edgeM[ci] + o) - (model.info.halfWidth or 1.0)
+  local o = (pos.x - PA[St.ci].x) * SAXA[St.ci] + (pos.z - PA[St.ci].z) * SAZA[St.ci]
+  local clear = math.min(PAL.edgeP[St.ci] - o, PAL.edgeM[St.ci] + o) - (St.model.info.halfWidth or 1.0)
   local nd = 0
   local whs = car.wheels
   if whs then
@@ -1389,7 +1270,7 @@ function PAL.edgeTelemetry(car, dt)
       if type(x) == 'number' and x > nd then nd = x end
     end
   end
-  local pred = latAcc(v)
+  local pred = latAcc(St.v)
   local cb, lb = PAL.cutBin(clear, PAL.EDGE_CUTS), PAL.cutBin(latG, PAL.LOAD_CUTS)
   local key = cond .. cb .. lb
   local b = E.bins[key]
@@ -1411,7 +1292,7 @@ end
 -- tyres slip 2-3 times more, see NOTAS.md), so the wetter it is the more the line keeps away from them: the
 -- distance between the tyres and the edge goes from `edge` (dry) to `wetClear` (fully wet), never below `edge`.
 function PAL.wetStep()
-  local x = math.min(1, math.max(0, modelInputs and modelInputs.water or 0)) * 4
+  local x = math.min(1, math.max(0, St.modelInputs and St.modelInputs.water or 0)) * 4
   if PAL.wetCur and math.abs(x - PAL.wetCur[1]) < 0.7 then return PAL.wetCur[1] end
   return math.floor(x + 0.5)
 end
@@ -1429,22 +1310,22 @@ function readSides()
   local wetStep = PAL.wetStep()
   PAL.wetCur = { wetStep, PAL.wetKey(wetStep) }
   local raw, sumW = {}, {}
-  for i = 1, N do
-    local ok, s = pcall(ac.getTrackAISplineSides, (i - 1) / N)
+  for i = 1, St.N do
+    local ok, s = pcall(ac.getTrackAISplineSides, (i - 1) / St.N)
     local l, r = 0, 0
     if ok and s then l, r = s.x or 0, s.y or 0 end
     raw[i] = { l, r }
     sumW[i] = l + r
   end
   table.sort(sumW)
-  opt.hasSides = sumW[math.floor(N / 2)] >= 4
+  opt.hasSides = sumW[math.floor(St.N / 2)] >= 4
   if not opt.hasSides then 
     Log.write('info', 'track ' .. baseKey .. ': no edge data, using the AI line')
     return
   end
 
   local votes = 0
-  for i = 1, N do
+  for i = 1, St.N do
     local a, b, c = PA[idx(i - 4)], PA[i], PA[idx(i + 4)]
     local d1x, d1z, d2x, d2z = b.x - a.x, b.z - a.z, c.x - b.x, c.z - b.z
     local turn = (d2x - d1x) * SAXA[i] + (d2z - d1z) * SAZA[i]   -- > 0: corner turns towards +sideways
@@ -1458,11 +1339,11 @@ function readSides()
   end
   local leftIsPlus = votes >= 0
   Log.write('info', string.format('track %s: %d points, edges found, left edge on the %s side (votes %d)',
-    baseKey, N, leftIsPlus and '+' or '-', votes))
+    baseKey, St.N, leftIsPlus and '+' or '-', votes))
 
-  local half = (model and model.info.halfWidth or 1.0) + PAL.wetClearAt(wetStep)   -- centre to outer tyre edge + room
+  local half = (St.model and St.model.info.halfWidth or 1.0) + PAL.wetClearAt(wetStep)   -- centre to outer tyre edge + room
   PAL.edgeP, PAL.edgeM = {}, {}       -- room from the AI line to each edge, for the wet edge test
-  for i = 1, N do
+  for i = 1, St.N do
     local l = math.min(15, math.max(0, raw[i][1]))
     local r = math.min(15, math.max(0, raw[i][2]))
     local plus, minus = leftIsPlus and l or r, leftIsPlus and r or l
@@ -1476,7 +1357,7 @@ end
 -- Builds the line from the AI line plus sideways offsets (nil = the AI line itself) and everything that depends on it
 function finishTrack(offsets)
   local down = vec3(0, -1, 0)
-  for i = 1, N do
+  for i = 1, St.N do
     local o = offsets and offsets[i] or 0
     if o ~= 0 then
       local p = PA[i] + vec3(SAXA[i] * o, 0, SAZA[i] * o)
@@ -1487,9 +1368,9 @@ function finishTrack(offsets)
       P[i] = PA[i]
     end
   end
-  pass = nil
+  St.pass = nil
 
-  for i = 1, N do
+  for i = 1, St.N do
     local b = P[idx(i + 1)]
     DA[i] = math.max(0.1, (b - P[i]):length())
     D[i] = DA[i]
@@ -1502,30 +1383,30 @@ function finishTrack(offsets)
 
   -- Map: rotate the track so its longest axis is horizontal (fits the window better)
   local mx, mz = 0, 0
-  for i = 1, N do mx = mx + P[i].x mz = mz + P[i].z end
-  mx, mz = mx / N, mz / N
+  for i = 1, St.N do mx = mx + P[i].x mz = mz + P[i].z end
+  mx, mz = mx / St.N, mz / St.N
   local sxx, szz, sxz = 0, 0, 0
-  for i = 1, N do
+  for i = 1, St.N do
     local dx, dz = P[i].x - mx, P[i].z - mz
     sxx, szz, sxz = sxx + dx * dx, szz + dz * dz, sxz + dx * dz
   end
   local atan2 = math.atan2 or math.atan
   local th = 0.5 * atan2(2 * sxz, sxx - szz)
   local cs, sn = math.cos(-th), math.sin(-th)
-  mapMinX, mapMaxX, mapMinZ, mapMaxZ = 1e9, -1e9, 1e9, -1e9
-  for i = 1, N do
+  St.mapMinX, St.mapMaxX, St.mapMinZ, St.mapMaxZ = 1e9, -1e9, 1e9, -1e9
+  for i = 1, St.N do
     local dx, dz = P[i].x - mx, P[i].z - mz
     local rx, rz = dx * cs - dz * sn, dx * sn + dz * cs
     MX[i], MZ[i] = rx, rz
-    if rx < mapMinX then mapMinX = rx end
-    if rx > mapMaxX then mapMaxX = rx end
-    if rz < mapMinZ then mapMinZ = rz end
-    if rz > mapMaxZ then mapMaxZ = rz end
+    if rx < St.mapMinX then St.mapMinX = rx end
+    if rx > St.mapMaxX then St.mapMaxX = rx end
+    if rz < St.mapMinZ then St.mapMinZ = rz end
+    if rz > St.mapMaxZ then St.mapMaxZ = rz end
   end
-  mapLayout = nil
+  St.mapLayout = nil
 
   curvature(P, KA)
-  for i = 1, N do K[i] = KA[i] end
+  for i = 1, St.N do K[i] = KA[i] end
 
   buildGeometry()
   computeProfile()
@@ -1534,7 +1415,7 @@ function finishTrack(offsets)
   buildPalette()
 
   -- learning on the optimal line is kept apart from learning on the AI line
-  saveKey = baseKey .. (offsets and '_opt' or '')
+  St.saveKey = baseKey .. (offsets and '_opt' or '')
   loadLearning()
 end
 
@@ -1549,32 +1430,32 @@ local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.we
 
 local function saveLine(n, stage)
   local t = {}
-  for i = 1, N do t[i] = string.format('%.2f', n[i]) end
-  writeFile(linePath(), 'N;' .. N .. ';' .. stage .. '\n' .. table.concat(t, ','))
+  for i = 1, St.N do t[i] = string.format('%.2f', n[i]) end
+  writeFile(linePath(), 'N;' .. St.N .. ';' .. stage .. '\n' .. table.concat(t, ','))
 end
 
 local function loadLine()
   local text = readFile(linePath())
   if not text then return nil end
   local head, stage, body = text:match('^N;(%d+);?(%a*)%s*\n(.*)$')
-  if tonumber(head) ~= N then return nil end
+  if tonumber(head) ~= St.N then return nil end
   local n = {}
   for num in body:gmatch('[^,%s]+') do n[#n + 1] = tonumber(num) or 0 end
-  if #n ~= N then return nil end
+  if #n ~= St.N then return nil end
   return n, stage ~= '' and stage or 'refined'
 end
 
 -- Track and car limits for lineopt (plain tables, so they can go to a background worker)
 local function optimizerInput(start)
   local px, pz, sx, sz, lo, hi = {}, {}, {}, {}, {}, {}
-  for i = 1, N do
+  for i = 1, St.N do
     px[i], pz[i], sx[i], sz[i], lo[i], hi[i] = PA[i].x, PA[i].z, SAXA[i], SAZA[i], LO[i], HI[i]
   end
   local lat, brk, acc = {}, {}, {}
   for i = 0, math.floor(VCAP) + 1 do
     lat[i + 1], brk[i + 1], acc[i + 1] = latAcc(i), brakeAcc(i), accelAt(i)
   end
-  return { N = N, step = STEP, px = px, pz = pz, sx = sx, sz = sz, lo = lo, hi = hi,
+  return { N = St.N, step = STEP, px = px, pz = pz, sx = sx, sz = sz, lo = lo, hi = hi,
     lat = lat, brk = brk, acc = acc, tableStep = 1, vcap = VCAP, start = start }
 end
 
@@ -1617,7 +1498,7 @@ local function startRefine(from)
   if ac.startBackgroundWorker and not _G.__carlineNoWorker then
     local ok = pcall(ac.startBackgroundWorker, 'lineworker', input, function(err, data)
       if run ~= opt.run then return end
-      if err or type(data) ~= "table" or type(data.n) ~= "table" or #data.n ~= N then
+      if err or type(data) ~= "table" or type(data.n) ~= "table" or #data.n ~= St.N then
         Log.write('error', 'background worker failed, tuning in the main thread instead: ' .. tostring(err))
         refineInMainThread(input)
       else
@@ -1669,14 +1550,14 @@ end)
 function buildTrack()
   sampleTrack()
 
-  pcall(function() carId = ac.getCarID(0) end)
+  pcall(function() St.carId = ac.getCarID(0) end)
   loadCalibration()
   rebuildModel(ac.getCar(0), true)
 
   local trackId, layout = 'track', ''
   pcall(function() trackId = ac.getTrackID() end)
   pcall(function() layout = ac.getTrackLayout() or '' end)
-  baseKey = sanitize(carId) .. '__' .. sanitize(trackId) .. (layout ~= '' and ('_' .. sanitize(layout)) or '')
+  baseKey = sanitize(St.carId) .. '__' .. sanitize(trackId) .. (layout ~= '' and ('_' .. sanitize(layout)) or '')
 
   readSides()
   opt.line, opt.stage = loadLine()
@@ -1699,7 +1580,7 @@ end
 -- The water level changed by a step (or the wet edge setting did): the room from the edges changes, so the line is
 -- loaded or computed again for it. At most once every 20 s.
 function PAL.rewet()
-  if not ready or not S.optimal or not PAL.wetCur then return end
+  if not St.ready or not S.optimal or not PAL.wetCur then return end
   local now = os.clock()
   local step = PAL.wetStep()
   if PAL.wetKey(step) == PAL.wetCur[2] or now - (PAL.wetAt or -99) < 20 then return end
@@ -1719,9 +1600,9 @@ end
 -- grips, and goes above 1 (up to 1.3) when the car holds more lateral g than predicted without sliding.
 -- Does nothing on a dry road. Also holds "SLIP" in the HUD for a moment.
 function PAL.trackSlip(car, dt)
-  local water = modelInputs and modelInputs.water or 0
+  local water = St.modelInputs and St.modelInputs.water or 0
   local live = PAL.live or 1
-  if water < 0.02 or v < 15 then
+  if water < 0.02 or St.v < 15 then
     PAL.slipT = 0
     PAL.live = live < 1 and math.min(1, live + 0.01 * dt) or math.max(1, live - 0.003 * dt)
     return
@@ -1752,14 +1633,14 @@ function PAL.trackSlip(car, dt)
         PAL.slipArmed = false
         PAL.live = math.max(0.6, (PAL.live or 1) - 0.05)
         Log.write('info', string.format('slip on a wet road at %.0f km/h (tyre slip %.2f): live grip x%.2f [%.0f]',
-          v * 3.6, nd, PAL.live, now))
+          St.v * 3.6, nd, PAL.live, now))
       end
     end
   else
     PAL.slipT = 0
     PAL.slipFree = (PAL.slipFree or 0) + dt
     if PAL.slipFree > 1.0 then PAL.slipArmed = true end   -- gripping again for a second: next slide counts
-    local pred = latAcc(v)
+    local pred = latAcc(St.v)
     local ratio = pred > 1 and latF / pred or 0
     if ratio > 1.02 and nd < 1.2 then
       -- the car holds more lateral g than the model predicts and isn't sliding: it really can go that fast.
@@ -1769,7 +1650,7 @@ function PAL.trackSlip(car, dt)
       if q > (PAL.liveLogged or 1) then
         PAL.liveLogged = q
         Log.write('info', string.format('grip bonus on a wet road at %.0f km/h (%.2f g held, %.2f g predicted): live grip x%.2f',
-          v * 3.6, latF / G, pred / G, q))
+          St.v * 3.6, latF / G, pred / G, q))
       end
     elseif live < 1 then
       PAL.live = math.min(1, live + 0.01 * dt)
@@ -1785,9 +1666,9 @@ local function update(dt)
   if not built then
     built = true
     local ok = Log.guard('loading the track', buildTrack)
-    if ok then ready = true else err = Log.lastError or 'could not load the track' end
+    if ok then St.ready = true else St.err = Log.lastError or 'could not load the track' end
   end
-  if not ready then return end
+  if not St.ready then return end
 
   -- conditions sample into carline.log every 5 s (only when something changed), to see what the game reports
   local nowC = os.clock()
@@ -1798,7 +1679,7 @@ local function update(dt)
       local function f(k, d) local x = sim[k] return type(x) == 'number' and string.format(d, x) or 'n/a' end
       Log.write('conditions', string.format('grip %s wetness %s water %s rain %s | model grip %s | sky %s night %.0f%% now %.1f | time %s',
         f('roadGrip', '%.3f'), f('rainWetness', '%.2f'), f('rainWater', '%.2f'), f('rainIntensity', '%.2f'),
-        model and model.info.gripUsed and string.format('%.3f', model.info.gripUsed) or 'none',
+        St.model and St.model.info.gripUsed and string.format('%.3f', St.model.info.gripUsed) or 'none',
         PAL.sky and string.format('%.4f', PAL.sky) or 'n/a', (PAL.night or 0) * 100, PAL.m or 0,
         type(sim.timeTotalSeconds) == 'number' and string.format('%02d:%02d', math.floor(sim.timeTotalSeconds / 3600) % 24,
           math.floor(sim.timeTotalSeconds / 60) % 60) or 'n/a'))
@@ -1808,34 +1689,34 @@ local function update(dt)
   local car = ac.getCar(0)
   if not car then return end
   local sp = car.splinePosition or 0
-  PAL.spf = sp * N + 1                       -- same, as a fractional point index
-  ci = idx(math.floor(sp * N) + 1)
-  v = (car.speedKmh or 0) / 3.6
+  PAL.spf = sp * St.N + 1                       -- same, as a fractional point index
+  St.ci = idx(math.floor(sp * St.N) + 1)
+  St.v = (car.speedKmh or 0) / 3.6
 
   Log.guard('car data', function()
     -- learn the car's real acceleration at full throttle
     local gas, brk = field(car, 'gas') or 0, field(car, 'brake') or 0
-    if vPrevAcc and frameDt > 0.001 then
-      local a = (v - vPrevAcc) / frameDt
-      if a > 25 or a < -60 then a = 0 accSmooth = 0 end   -- resets / teleports: ignore
-      accSmooth = accSmooth + (a - accSmooth) * 0.15
-      if gas > 0.95 and brk < 0.05 and v > 5 then
-        local b = math.floor(v * 3.6 / 10)
+    if vPrevAcc and St.frameDt > 0.001 then
+      local a = (St.v - vPrevAcc) / St.frameDt
+      if a > 25 or a < -60 then a = 0 St.accSmooth = 0 end   -- resets / teleports: ignore
+      St.accSmooth = St.accSmooth + (a - St.accSmooth) * 0.15
+      if gas > 0.95 and brk < 0.05 and St.v > 5 then
+        local b = math.floor(St.v * 3.6 / 10)
         local cur = ACCL[b] or 0
         -- moves both ways, so one lucky run (slipstream, a downhill) can't stick for good. And never more than
         -- 15% over what the car's own data says, so a bad run can't push it far off.
-        local nxt = cur + (accSmooth - cur) * 0.05
-        if usingCar() then nxt = math.min(nxt, model.accel(v) * 1.15) end
+        local nxt = cur + (St.accSmooth - cur) * 0.05
+        if usingCar() then nxt = math.min(nxt, St.model.accel(St.v) * 1.15) end
         ACCL[b] = nxt
       end
     end
-    vPrevAcc = v
-    if v > vTopSeen then vTopSeen = v end
-    trackCalibration(car, frameDt)
-    pcall(PAL.trackSlip, car, frameDt)
+    vPrevAcc = St.v
+    if St.v > St.vTopSeen then St.vTopSeen = St.v end
+    trackCalibration(car, St.frameDt)
+    pcall(PAL.trackSlip, car, St.frameDt)
     pcall(PAL.rewet)
     if S.probe then pcall(PAL.surfaceProbe, car) end
-    if S.edgeLog then pcall(PAL.edgeTelemetry, car, frameDt) end
+    if S.edgeLog then pcall(PAL.edgeTelemetry, car, St.frameDt) end
     local now = os.clock()
     if now - modelCheckTime > 1 then
       modelCheckTime = now
@@ -1848,34 +1729,34 @@ local function update(dt)
     end
     -- your best lap (from the game)
     local bl = field(car, 'bestLapTimeMs')
-    if type(bl) == 'number' and bl > 10000 and (bestLapMs <= 0 or bl < bestLapMs) then
-      bestLapMs = bl
+    if type(bl) == 'number' and bl > 10000 and (St.bestLapMs <= 0 or bl < St.bestLapMs) then
+      St.bestLapMs = bl
       computeProfile()
       saveLearning()
     end
   end)
-  if not Log.guard('learning', trackLearning, car) then pass = nil end
+  if not Log.guard('learning', trackLearning, car) then St.pass = nil end
   if not Log.guard('line tuning', stepOptimizer) then opt.co, opt.running, opt.status = nil, false, 'error (see log)' end
 
   local dist = 0
-  brakeIn = nil
+  St.brakeIn = nil
   local maxSteps = math.floor(math.max(S.ahead, 600) / STEP)
   for o = 0, maxSteps do
-    local j = idx(ci + o)
-    if v > VP[j] then brakeIn = dist break end
+    local j = idx(St.ci + o)
+    if St.v > VP[j] then St.brakeIn = dist break end
     dist = dist + D[j]
   end
 
   local minV, minD, dd = 1e9, 0, 0
   for o = 1, math.floor(800 / STEP) do
-    local j = idx(ci + o)
+    local j = idx(St.ci + o)
     dd = dd + D[j]
     if VT[j] < minV then minV, minD = VT[j], dd end
   end
   if minV < 250 / 3.6 then
-    nextCornerKmh, nextCornerDist = minV * 3.6, minD
+    St.nextCornerKmh, St.nextCornerDist = minV * 3.6, minD
   else
-    nextCornerKmh, nextCornerDist = nil, nil
+    St.nextCornerKmh, St.nextCornerDist = nil, nil
   end
 
   -- one word per colour of the line just ahead of the car: CLEAR (green), READY (yellow to orange: a
@@ -1883,23 +1764,23 @@ local function update(dt)
   local ka = PAL.kAhead
   if ka then
     if ka >= math.floor(0.85 * PAL_STEPS) then
-      hudText, hudColor = PAL.capAhead and 'SLOW DOWN' or 'BRAKE', C.red
+      St.hudText, St.hudColor = PAL.capAhead and 'SLOW DOWN' or 'BRAKE', C.red
     elseif ka > math.floor(0.38 * PAL_STEPS) then
-      hudText = PAL.capAhead and 'SLOW DOWN' or 'READY'
-      hudColor = ka >= math.floor(0.55 * PAL_STEPS) and C.orange or C.yellow
+      St.hudText = PAL.capAhead and 'SLOW DOWN' or 'READY'
+      St.hudColor = ka >= math.floor(0.55 * PAL_STEPS) and C.orange or C.yellow
     else
-      hudText, hudColor = 'CLEAR', C.green
+      St.hudText, St.hudColor = 'CLEAR', C.green
     end
-  elseif brakeIn == nil or brakeIn >= 200 then
-    hudText, hudColor = 'CLEAR', C.green
-  elseif brakeIn < 3 then
-    hudText, hudColor = 'BRAKE', C.red
-  elseif brakeIn < 60 then
-    hudText, hudColor = 'READY', C.orange
+  elseif St.brakeIn == nil or St.brakeIn >= 200 then
+    St.hudText, St.hudColor = 'CLEAR', C.green
+  elseif St.brakeIn < 3 then
+    St.hudText, St.hudColor = 'BRAKE', C.red
+  elseif St.brakeIn < 60 then
+    St.hudText, St.hudColor = 'READY', C.orange
   else
-    hudText, hudColor = 'READY', C.yellow
+    St.hudText, St.hudColor = 'READY', C.yellow
   end
-  if os.clock() < (PAL.slipUntil or 0) then hudText, hudColor = 'SLIP', C.red end
+  if os.clock() < (PAL.slipUntil or 0) then St.hudText, St.hudColor = 'SLIP', C.red end
 end
 
 -- Sections from here on are wrapped in do ... end: LuaJIT allows at most 200 local variables at the top
@@ -1943,7 +1824,7 @@ local function idealOff()
 end
 
 function script.update(dt)
-  frameDt = dt or 0.016
+  St.frameDt = dt or 0.016
   Log.guard('update', update, dt)
   pcall(hotkey)
   pcall(idealOff)
@@ -2039,8 +1920,8 @@ end
 
 -- The gear to be in for a corner whose slowest point is at speed v (nil if the car's data has no gears)
 function PAL.gearFor(v, prev)
-  if not (usingCar() and model.gearFor) then return nil end
-  local ok, g = pcall(model.gearFor, v, prev)
+  if not (usingCar() and St.model.gearFor) then return nil end
+  local ok, g = pcall(St.model.gearFor, v, prev)
   return ok and g or nil
 end
 
@@ -2075,7 +1956,7 @@ local function drawLine3D()
   render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
   local fromO = -math.floor(S.behind / STEP)
   local toO = math.floor(S.ahead / STEP)
-  local ease = 1 - math.exp(-frameDt * S.fallSpeed)   -- same smoothing at any frame rate
+  local ease = 1 - math.exp(-St.frameDt * S.fallSpeed)   -- same smoothing at any frame rate
   local style = math.floor(S.style + 0.5)
   local shape = SHAPES[style]
   local useTilt = S.domino and shape ~= nil
@@ -2088,8 +1969,8 @@ local function drawLine3D()
   -- Before it, a warning stretch fades yellow to orange. Its length is a share of the braking zone ahead
   -- (from your speed down to that corner's speed): a hard stop gets a long warning, a lift gets a short one.
   local greenMax = math.floor(0.38 * PAL_STEPS)
-  local capV = usingCar() and model and model.vWetCap or nil
-  local decel = math.max(1, S.brakeSafety * brakeAcc(v))
+  local capV = usingCar() and St.model and St.model.vWetCap or nil
+  local decel = math.max(1, S.brakeSafety * brakeAcc(St.v))
   local distToRed, warnDist, runMin, prevRed = 1e9, 0, nil, false
   -- KCP marks the points whose colour comes from the wet top speed of the straights (not from a braking
   -- zone): they get the colours but stay flat, and the HUD says SLOW. Only a real braking zone stands up.
@@ -2105,8 +1986,8 @@ local function drawLine3D()
   if not BPV then BPV = {} PAL.bpv = BPV end
   local nbp = 0
   for o = toO, fromO, -1 do
-    local j = idx(ci + o)
-    local r = v / VP[j]
+    local j = idx(St.ci + o)
+    local r = St.v / VP[j]
     local k
     local flat = false
     if r >= 1 then
@@ -2122,11 +2003,11 @@ local function drawLine3D()
         -- yellow to orange before the red (the brake point): yellow warns, orange is nearly there. A share of
         -- the braking distance (a hard stop warns early) plus a lead time at your speed (a small lift still
         -- gets a warning you can use), longer when the road is wet.
-        local brakeD = (v * v - runMin * runMin) / (2 * decel)
-        local wet = 1 + 0.5 * ((modelInputs and modelInputs.water) or 0)
-        warnDist = math.max(5, (brakeD * S.warnShare / 100 + v * 0.8) * wet)
+        local brakeD = (St.v * St.v - runMin * runMin) / (2 * decel)
+        local wet = 1 + 0.5 * ((St.modelInputs and St.modelInputs.water) or 0)
+        warnDist = math.max(5, (brakeD * S.warnShare / 100 + St.v * 0.8) * wet)
         prevRed = false
-        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(ci + o + 1) BPD[nbp] = brakeD BPV[nbp] = PAL.apexSpeed(BP[nbp]) end
+        if o + 1 >= 0 and not capRun then nbp = nbp + 1 BP[nbp] = idx(St.ci + o + 1) BPD[nbp] = brakeD BPV[nbp] = PAL.apexSpeed(BP[nbp]) end
       end
       distToRed = distToRed + D[j]
       if distToRed < warnDist then
@@ -2145,7 +2026,7 @@ local function drawLine3D()
     KCP[o - fromO + 1] = flat
   end
 
-  local win = math.min(toO, math.max(1, math.ceil((10 + 0.25 * v) / STEP)))
+  local win = math.min(toO, math.max(1, math.ceil((10 + 0.25 * St.v) / STEP)))
   local kmax, capAhead = 0, false
   for o = 0, win do
     local kk = KC[o - fromO + 1]
@@ -2173,7 +2054,7 @@ local function drawLine3D()
   end
 
   for o = fromO, toO do
-    local j = idx(ci + o)
+    local j = idx(St.ci + o)
     local k = KC[o - fromO + 1]
     local col = PAL[k]
     if every > 1 and j % every ~= 0 then
@@ -2208,7 +2089,7 @@ local function drawLine3D()
   -- instead of jumping from point to point, and its opacity eases toward how much braking is still needed
   -- (a hard stop is solid, a lift is faint): it fades as you slow down.
   if S.brakeMark and PAL.mark then
-    local ke = 1 - math.exp(-frameDt * 12)
+    local ke = 1 - math.exp(-St.frameDt * 12)
     local mk, new = PAL.mk or {}, {}
     -- BP runs from the farthest brake point to the nearest: only the nearest few get a marker (with the line
     -- drawn far ahead, every corner in view would otherwise carry its own circle and gear number)
@@ -2219,14 +2100,14 @@ local function drawLine3D()
       local hit, hd
       for _, m in ipairs(mk) do
         if not m.used then
-          local d = math.abs(((t - m.p + N / 2) % N) - N / 2)
+          local d = math.abs(((t - m.p + St.N / 2) % St.N) - St.N / 2)
           if d < 40 and (not hd or d < hd) then hit, hd = m, d end
         end
       end
       if hit then
         hit.used = true
-        local d = ((t - hit.p + N / 2) % N) - N / 2
-        hit.p = (hit.p + d * ke - 1) % N + 1
+        local d = ((t - hit.p + St.N / 2) % St.N) - St.N / 2
+        hit.p = (hit.p + d * ke - 1) % St.N + 1
         hit.s = hit.s + (want - hit.s) * ke
         hit.g = PAL.gearFor(BPV[b], hit.g)
         new[#new + 1] = hit
@@ -2241,12 +2122,12 @@ local function drawLine3D()
   -- Preview, to set the marker up without waiting for a braking zone: one at full size on the line a fixed
   -- distance ahead of the car, following it (the car's exact spline position, so it doesn't step)
   if S.markPreview and PAL.mark and PAL.spf then
-    drawMark(PAL.spf + S.markPrev / STEP, 1, PAL.gearFor(math.max(v, 15)))
+    drawMark(PAL.spf + S.markPrev / STEP, 1, PAL.gearFor(math.max(St.v, 15)))
   end
 end
 
 function draw3D()
-  if not ready or not S.show then return end
+  if not St.ready or not S.show then return end
   Log.guard('draw3D', drawLine3D)
 end
 
@@ -2295,7 +2176,7 @@ local function slider(key, label, min, max, fmt, rebuild, help)
   tip(help)
   if changed then
     S[key] = val
-    if ready then
+    if St.ready then
       if rebuild == 'profile' then recomputeAll()
       elseif rebuild == 'geometry' then buildGeometry()
       elseif rebuild == 'palette' then buildPalette()
@@ -2337,28 +2218,28 @@ local function drawBrakeBar()
   local w, h = availW(), 8
   local p = ui.getCursor()
   local frac = 0
-  if brakeIn then frac = 1 - math.min(1, brakeIn / 300) end
+  if St.brakeIn then frac = 1 - math.min(1, St.brakeIn / 300) end
   ui.drawRectFilled(p, vec2(p.x + w, p.y + h), rgbm(1, 1, 1, 0.08), 3)
   if frac > 0 then
-    ui.drawRectFilled(p, vec2(p.x + w * frac, p.y + h), hudColor, 3)
+    ui.drawRectFilled(p, vec2(p.x + w * frac, p.y + h), St.hudColor, 3)
   end
   ui.dummy(vec2(w, h))
 end
 
 local function hud()
   ui.pushFont(ui.Font.Huge)
-  ui.textColored(hudText, hudColor)
+  ui.textColored(St.hudText, St.hudColor)
   ui.popFont()
   pcall(drawBrakeBar)
   offY(2)
-  if nextCornerKmh then
-    ui.text(string.format('Next corner  %.0f km/h  in %.0f m', nextCornerKmh, nextCornerDist))
+  if St.nextCornerKmh then
+    ui.text(string.format('Next corner  %.0f km/h  in %.0f m', St.nextCornerKmh, St.nextCornerDist))
   else
     ui.textColored('No slow corner in the next 800 m', C.dim)
   end
-  ui.textColored(string.format('Speed  %.0f km/h', v * 3.6), C.grey)
-  if learnMsg ~= '' and os.clock() - learnMsgTime < 8 then
-    ui.textColored(learnMsg, C.info)
+  ui.textColored(string.format('Speed  %.0f km/h', St.v * 3.6), C.grey)
+  if St.learnMsg ~= '' and os.clock() - St.learnMsgTime < 8 then
+    ui.textColored(St.learnMsg, C.info)
   end
 end
 
@@ -2367,24 +2248,24 @@ end
 -- track. Cached until the map size or corner list changes.
 local function buildMapLayout(w, h)
   local pad = 18
-  local sx = math.max(1, mapMaxX - mapMinX)
-  local sz = math.max(1, mapMaxZ - mapMinZ)
+  local sx = math.max(1, St.mapMaxX - St.mapMinX)
+  local sz = math.max(1, St.mapMaxZ - St.mapMinZ)
   local scale = math.min((w - pad * 2) / sx, (h - pad * 2) / sz)
   local ox = (w - sx * scale) / 2
   local oy = (h - sz * scale) / 2
   -- both axes flipped (x too, not only z): the game's own map has z pointing down, so flipping only z drew the
   -- track as a mirror image of it
-  local function pr(i) return ox + (mapMaxX - MX[i]) * scale, oy + (mapMaxZ - MZ[i]) * scale end
+  local function pr(i) return ox + (St.mapMaxX - MX[i]) * scale, oy + (St.mapMaxZ - MZ[i]) * scale end
 
-  local stride = math.max(3, math.floor(N / 450))
+  local stride = math.max(3, math.floor(St.N / 450))
   local TS = {}
-  for i = 1, N, stride do
+  for i = 1, St.N, stride do
     local x, y = pr(i)
     TS[#TS + 1] = { x, y }
   end
 
   local labs = {}
-  for _, c in ipairs(CORN) do
+  for _, c in ipairs(St.CORN) do
     local px, py = pr(c.m)
     local ax, ay = pr(idx(c.m - 5))
     local bx, by = pr(idx(c.m + 5))
@@ -2443,15 +2324,15 @@ local function buildMapLayout(w, h)
     end
   end
 
-  return { w = w, h = h, n = #CORN, pr = pr, labs = labs }
+  return { w = w, h = h, n = #St.CORN, pr = pr, labs = labs }
 end
 
 local function drawMap(w, h)
   local origin = ui.getCursor()
-  if not mapLayout or mapLayout.w ~= w or mapLayout.h ~= h or mapLayout.n ~= #CORN then
-    mapLayout = buildMapLayout(w, h)
+  if not St.mapLayout or St.mapLayout.w ~= w or St.mapLayout.h ~= h or St.mapLayout.n ~= #St.CORN then
+    St.mapLayout = buildMapLayout(w, h)
   end
-  local L = mapLayout
+  local L = St.mapLayout
   local ox, oy = origin.x, origin.y
   local function proj(i)
     local x, y = L.pr(i)
@@ -2461,7 +2342,7 @@ local function drawMap(w, h)
 
   local stride = 6
   local prev = proj(1)
-  for i = 1 + stride, N + stride, stride do
+  for i = 1 + stride, St.N + stride, stride do
     local j = idx(i)
     local cur = proj(j)
     ui.drawLine(prev, cur, multColor(GM[j] or 1), 3)
@@ -2470,7 +2351,7 @@ local function drawMap(w, h)
 
   for _, a in ipairs(L.labs) do
     local c = a.c
-    local active = pass and pass.c == c
+    local active = St.pass and St.pass.c == c
     local col = active and rgbm(1, 1, 0.5, 1) or multColor(c.mult)
     local p = vec2(ox + a.px, oy + a.py)
     -- leader line to the nearest edge of the label box
@@ -2482,7 +2363,7 @@ local function drawMap(w, h)
     ui.textColored(a.label, col)
   end
 
-  ui.drawCircleFilled(proj(ci), 5, rgbm(1, 1, 1, 1))
+  ui.drawCircleFilled(proj(St.ci), 5, rgbm(1, 1, 1, 1))
   ui.setCursor(origin)
   ui.dummy(vec2(w, h))
 end
@@ -2494,11 +2375,11 @@ local LAST_COLOR = {
 
 -- The corner you are in, or the next one ahead
 local function focusCorner()
-  local z = ZONE[ci]
-  if z then return CORN[z] end
+  local z = ZONE[St.ci]
+  if z then return St.CORN[z] end
   local best, bd = nil, 1e9
-  for _, c in ipairs(CORN) do
-    local d = fwdSteps(ci, c.m)
+  for _, c in ipairs(St.CORN) do
+    local d = fwdSteps(St.ci, c.m)
     if d < bd then best, bd = c, d end
   end
   return best
@@ -2507,11 +2388,11 @@ end
 local manualPageTime = -100   -- after pressing < or >, auto paging waits a bit
 
 local function cornersTable()
-  if #CORN == 0 then
+  if #St.CORN == 0 then
     hint('No corners detected yet.')
     return
   end
-  local pages = math.max(1, math.ceil(#CORN / ROWS_PER_PAGE))
+  local pages = math.max(1, math.ceil(#St.CORN / ROWS_PER_PAGE))
   -- follow the car: show the page of the corner you're in / approaching
   if os.clock() - manualPageTime > 10 then
     local fc = focusCorner()
@@ -2531,8 +2412,8 @@ local function cornersTable()
   ui.textColored('Corner Target Grip  Brake  Best    Gain toAI  Clean Last', C.title)
   local from = (S.page - 1) * ROWS_PER_PAGE + 1
   local shown = 0
-  for i = from, math.min(#CORN, from + ROWS_PER_PAGE - 1) do
-    local c = CORN[i]
+  for i = from, math.min(#St.CORN, from + ROWS_PER_PAGE - 1) do
+    local c = St.CORN[i]
     local g = cornerGain(c)
     local bestS = c.bestT > 0 and string.format('%5.2fs', c.bestT) or '   -  '
     local gainS = g and (math.abs(g) < 0.005 and ' 0.00' or string.format('%+5.2f', -g)) or '   - '
@@ -2548,7 +2429,7 @@ local function cornersTable()
     local line = string.format('C%-4d %4.0f  %+4d%% %+4dm  %s %s %-5s %2d/%-2d ',
       c.id, VT[c.m] * 3.6, r0((c.mult - 1) * 100), r0(brakeShift(c)), bestS, gainS,
       lineS, c.clean, c.passes)
-    local active = pass and pass.c == c
+    local active = St.pass and St.pass.c == c
     ui.textColored(line, active and rgbm(1, 1, 0.5, 1) or multColor(c.mult))
     ui.sameLine(0, 0)
     ui.textColored(c.last or '', LAST_COLOR[c.last or ''] or C.grey)
@@ -2721,11 +2602,11 @@ end
 local function tabLaps()
   -- Ideal: the lap time of the line being drawn, at the limit of this car (no margins), so it is a target
   -- more than something to match. Falls back to the reference line when the car's own line isn't there.
-  local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or aiLapT
+  local ideal = (S.optimal and opt.lapOpt > 0) and opt.lapOpt or St.aiLapT
   ui.textColored('Ideal      ' .. fmtLap(ideal), C.violet)
-  if bestLapMs > 0 then
-    local gap = bestLapMs / 1000 - ideal
-    ui.textColored('Your best  ' .. fmtLap(bestLapMs / 1000), C.grey)
+  if St.bestLapMs > 0 then
+    local gap = St.bestLapMs / 1000 - ideal
+    ui.textColored('Your best  ' .. fmtLap(St.bestLapMs / 1000), C.grey)
     ui.textColored(string.format('Gap        %+.2f s', gap), gap <= 0 and C.green or (gap < 2 and C.yellow or C.orange))
   else
     hint('Your best lap shows up after you finish a lap.')
@@ -2783,7 +2664,7 @@ local function colors()
 end
 
 local function tuning()
-  if model then
+  if St.model then
     slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')
     slider('brakeMult', 'Braking', 0.70, 1.30, 'x%.2f', 'profile')
   else
@@ -2808,7 +2689,7 @@ local function diagnostics()
   local function num(k, f) local v = okG and simG and simG[k] return type(v) == 'number' and string.format(f, v) or 'n/a' end
   hint(string.format('grip %s  wetness %s  water %s  rain %s', num('roadGrip', '%.3f'), num('rainWetness', '%.2f'),
     num('rainWater', '%.2f'), num('rainIntensity', '%.2f')))
-  hint(string.format('model grip used: %s', modelInputs and modelInputs.roadGrip and string.format('%.3f', modelInputs.roadGrip) or 'none (1.0)'))
+  hint(string.format('model grip used: %s', St.modelInputs and St.modelInputs.roadGrip and string.format('%.3f', St.modelInputs.roadGrip) or 'none (1.0)'))
   toggle('probe', 'Log surface probe to probe.log')
   if S.probe then hint(string.format('probe: %d samples (every 30 m, saved every 10 s)', PAL.probeLines and #PAL.probeLines or 0)) end
   toggle('edgeLog', 'Wet edge test: log slip by distance to the edge')
@@ -2881,16 +2762,16 @@ local TABS = {
 
 -- Compact window: just the brake call and the bar
 local function hudWindow()
-  if not ready then
-    hint(err and 'CarLine: error' or 'Loading...')
+  if not St.ready then
+    hint(St.err and 'CarLine: error' or 'Loading...')
     return
   end
   ui.pushFont(ui.Font.Huge)
-  ui.textColored(hudText, hudColor)
+  ui.textColored(St.hudText, St.hudColor)
   ui.popFont()
   pcall(drawBrakeBar)
-  if nextCornerKmh then
-    ui.textColored(string.format('%.0f km/h in %.0f m', nextCornerKmh, nextCornerDist), C.grey)
+  if St.nextCornerKmh then
+    ui.textColored(string.format('%.0f km/h in %.0f m', St.nextCornerKmh, St.nextCornerDist), C.grey)
   end
   -- the settings are in the other window, and the HUD is the one most people have open: say so until they open it once
   if not S.configSeen then hint('Settings: enable "CarLine" in the apps bar') end
@@ -2898,12 +2779,12 @@ end
 
 local function mainWindow()
   S.configSeen = true       -- this function only runs while the window is open
-  if err then
-    ui.textColored('Error: ' .. err, C.red)
+  if St.err then
+    ui.textColored('Error: ' .. St.err, C.red)
     hint('Details in carline.log, in the app folder.')
     return
   end
-  if not ready then
+  if not St.ready then
     ui.text('Loading racing line...')
     return
   end
