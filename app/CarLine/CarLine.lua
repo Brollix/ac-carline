@@ -462,10 +462,10 @@ local function profileBase()
   profileInto(VTB, VPB, KA, DA, S.safety, S.brakeSafety, false)
 end
 
--- A profile asked for while driving (the learning at a corner's apex, a sector crossed, the model rebuilt) waits for
--- a calm moment: less than 0.5 g sideways, or 3 s at most. Done at once it took 30-60 ms in one frame in the middle of
--- the corner (CSP logged hundreds of slow frames in a session) and the car twitched; one of those ended in a crash.
--- full = the model or the calibration changed: the base profile and the uncertainty laps too.
+-- While driving the speed profile is not recomputed: what a pass teaches, a lift corner, the lap confirmed, a new
+-- best lap and any change of the car model (tyre temperature, fuel, air, calibration) wait until the car is stopped,
+-- in the pits or paused, and are applied then in one go. Recomputing during the lap took 30-60 ms in a frame, in the
+-- middle of corners (CSP logged hundreds of slow frames in a session, one ended in a crash).
 function PAL.later(full)
   PAL.laterAt = PAL.laterAt or os.clock()
   if full then PAL.laterFull = true end
@@ -1264,9 +1264,8 @@ local function evaluatePass(p)
   else
     PAL.watch = nil
   end
-  applyGM()
   if lineMsg then applyLines() end
-  computeProfile()
+  PAL.later()
   saveLearning()
   local moved = brakeShift(c) - before
   local msg = string.format('C%d %s', c.id, c.last)
@@ -1340,8 +1339,7 @@ function PAL.watchStep(car)
   c.mult = math.max(0.70, c.mult * (1 - (why == 'crash' and PAL.CRASH_CUT or PAL.OFF_CUT)))
   c.cool = PAL.COOL
   c.last = why
-  applyGM()
-  computeProfile()
+  PAL.later()
   saveLearning()
   setMsg(string.format('C%d: %s after the corner, learning taken back', c.id, why))
   Log.write('info', string.format('C%d: %s %.0f m after the corner: pass learning undone, speed now x%.3f', c.id, why, PAL.WATCH_M - w.left, c.mult))
@@ -1376,8 +1374,7 @@ function PAL.confirmLift(ev)
   PAL.liftEv = keep
   local c = PAL.addLiftCorner(idx(math.floor(sumM / n + 0.5)), sumV / n)
   if c then
-    applyGM()
-    computeProfile()
+    PAL.later()
     saveLearning()
     setMsg(string.format('C%d: lift corner learned (%.0f km/h)', c.id, c.liftV * 3.6))
     Log.write('info', string.format('lift corner learned at %.2f km: you carry %.0f km/h where the model had full throttle (%d lifts in %d laps)',
@@ -1419,8 +1416,7 @@ local function trackLearning(car)
   -- finish line crossed: what was learned this lap is confirmed
   if prevCi and prevCi > N * 0.9 and ci < N * 0.1 then PAL.lapNo = (PAL.lapNo or 0) + 1 end
   if prevCi and prevCi > N * 0.9 and ci < N * 0.1 and LRN.confirmAll() then
-    applyGM()
-    computeProfile()
+    PAL.later()
     saveLearning()
     setMsg('Lap complete: learning confirmed')
   end
@@ -2251,8 +2247,8 @@ local function update(dt)
       if changed then PAL.later(true) end
     end
     if PAL.laterAt then
-      local a = field(car, 'acceleration')
-      if (a and math.abs(a.x) or 0) < 0.5 or os.clock() - PAL.laterAt > 3 then
+      local idle = v < 2 or field(car, 'isInPitlane') or field(ac.getSim(), 'isPaused')
+      if idle then
         local full = PAL.laterFull
         PAL.laterAt, PAL.laterFull = nil, nil
         applyGM()
@@ -2263,7 +2259,7 @@ local function update(dt)
     local bl = field(car, 'bestLapTimeMs')
     if type(bl) == 'number' and bl > 10000 and (bestLapMs <= 0 or bl < bestLapMs) then
       bestLapMs = bl
-      computeProfile()
+      PAL.later()
       saveLearning()
     end
   end)
