@@ -1,11 +1,12 @@
 """How much lap time the model's 'instant gear change' is worth, from the car's own gearbox data."""
-import re, subprocess, sys
+import os, re, subprocess, sys
 import numpy as np
 import refline as R, fastopt as F
 
 GAME = r"C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\cars"
-TESTER = r"C:\Users\agusb\ac-racingline\tools\bin\CarModelTester.exe"
-APP = r"C:\Users\agusb\ac-racingline\app\CarLine"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+TESTER = os.path.join(ROOT, "tools", "bin", "CarModelTester.exe")
+APP = os.path.join(ROOT, "app", "CarLine")
 def raw(car, f): return subprocess.run([TESTER, APP, GAME, 'raw', car, f], capture_output=True, text=True).stdout
 def val(txt, sec, key, default=None):
     cur = None

@@ -1,75 +1,75 @@
-# CarLine: racing line calculada con los datos del auto
+# CarLine: racing line computed from the car's data
 
-App Lua de CSP para Assetto Corsa: racing line calculada con los datos del auto.
+A CSP Lua app for Assetto Corsa: a racing line computed from the data of the car you drive.
 
-## Estructura
+## Structure
 
-- `app\CarLine\` → la app tal cual va al juego.
-  - `CarLine.lua`: la app.
-  - `carmodel.lua`: el modelo del auto. Lee `tyres.ini`, `aero.ini`, `brakes.ini`, `electronics.ini`, `car.ini`, `suspensions.ini`, `drivetrain.ini`, `engine.ini` y `power.lut` (de `data.acd` o de la carpeta `data`) y arma tablas por velocidad: agarre lateral, frenada y aceleración máximas.
-- `install.bat` → copia la app a `assettocorsa\apps\lua\CarLine`. No borra lo aprendido.
-- `test-modelo.bat` → pruebas sin abrir el juego (necesita las DLLs del CM compilado en `C:\Users\agusb\ac-contentmanager`):
-  - `test-modelo.bat` → tabla del modelo para todos los autos de carrera (g en curva a 80–250 km/h, frenada, velocidad máxima, velocidad en curvas de radio 30/100/300 m).
-  - `test-modelo.bat f1_2025_a525 ks_mazda_miata` → esos autos.
-  - `test-modelo.bat raw <auto> <archivo>` → muestra un archivo de datos del auto (desencripta `data.acd`).
-  - `test-modelo.bat check` → chequeo de sintaxis de los `.lua`.
-  - `test-modelo.bat smoke <auto>` → corre la app entera con un CSP simulado en una pista falsa (rectas, horquilla, curva rápida), 3 vueltas, cambio de cubiertas a mitad. Sirve para encontrar errores antes de probar en el juego. Variables: `CARLINE_CARS=2` (otro auto en pista: la velocidad no debe aprender), `CARLINE_PROBE=1` (prende la sonda), `CARLINE_WET=<agua>` (agua desde el inicio) y `CARLINE_WET_LATER=<agua>` (cambia el agua en el cuadro 900) y `CARLINE_MARKS=<n>` (marcadores de frenada a la vez; por defecto 1: la prueba falla si dibuja más de los que dice el ajuste).
-- `tools\` → `CarModelTester.cs` (lee los datos con AcTools del CM y corre Lua con MoonSharp), `harness.lua` (imita `ac.INIConfig` y `ac.DataLUT11` de CSP), `smoke.lua`.
+- `app\CarLine\` → the app exactly as it goes into the game.
+  - `CarLine.lua`: the app.
+  - `carmodel.lua`: the car model. Reads `tyres.ini`, `aero.ini`, `brakes.ini`, `electronics.ini`, `car.ini`, `suspensions.ini`, `drivetrain.ini`, `engine.ini` and `power.lut` (from `data.acd` or from the `data` folder) and builds tables by speed: maximum lateral grip, braking and acceleration.
+- `install.bat` → copies the app to `assettocorsa\apps\lua\CarLine`. It does not delete what was learned.
+- `test-modelo.bat` → tests without opening the game (needs the DLLs of the compiled Content Manager in `%USERPROFILE%\ac-contentmanager`):
+  - `test-modelo.bat` → model table for all the race cars (cornering g at 80–250 km/h, braking, top speed, speed in corners of radius 30/100/300 m).
+  - `test-modelo.bat f1_2025_a525 ks_mazda_miata` → those cars.
+  - `test-modelo.bat raw <car> <file>` → shows a data file of the car (decrypts `data.acd`).
+  - `test-modelo.bat check` → syntax check of the `.lua` files.
+  - `test-modelo.bat smoke <car>` → runs the whole app with a simulated CSP on a fake track (straights, a hairpin, a fast corner), 3 laps, a tyre change halfway. It finds errors before trying in the game. Variables: `CARLINE_CARS=2` (another car on track: speed must not learn), `CARLINE_PROBE=1` (turns the probe on), `CARLINE_WET=<water>` (water from the start), `CARLINE_WET_LATER=<water>` (changes the water at frame 900) and `CARLINE_MARKS=<n>` (brake markers at a time; 1 by default: the test fails if it draws more than the setting says).
+- `tools\` → `CarModelTester.cs` (reads the data with Content Manager's AcTools and runs Lua with MoonSharp), `harness.lua` (imitates CSP's `ac.INIConfig` and `ac.DataLUT11`), `smoke.lua`.
 
-## Cómo calcula
+## How it computes
 
-- **Agarre de cubiertas:** `DY_REF`/`DX_REF` del compuesto puesto, con la caída por carga de AC: `mu = DY_REF * (Fz/FZ0)^(LS_EXPY-1)`. Cubiertas viejas sin `DY_REF`: `DY0 + DY1*Fz/1000`.
-- **Curva:** suma de `mu*Fz` de las 4 ruedas con transferencia lateral (altura del CG, trocha), más carga aerodinámica repartida por ejes según la posición de cada ala. Se multiplica por `LAT_EFF` (0.92) por deslizamiento, camber, etc.
-- **Altura del CG:** `radio - BASEY` en cada eje (comprobado: Miata 0.45 m, F1 0.29 m).
-- **Alas:** `CL(ángulo) * CL_GAIN * CHORD * SPAN`. El ángulo sale del setup (`ac.getSetupSpinnerValue('WING_n')`) o de `ANGLE`. Los multiplicadores por altura (`LUT_GH_CL`) se toman en 1 salvo que la tabla nunca llegue a 1. CL positivo = carga hacia abajo.
-- **Frenos:** `MAX_TORQUE` es por rueda (con el total, un GT3 no llegaría a 0.9 g). Sin ABS limita el eje que se bloquea primero según el reparto; con ABS cada eje da lo suyo. Suma la resistencia aerodinámica.
-- **Aceleración:** mejor marcha a cada velocidad con `power.lut * (1 + turbo)` (`WASTEGATE` si es menor que `MAX_BOOST`; los turbos se suman), tracción del eje motriz y resistencia. La app igual aprende la aceleración real.
-- **Marcha sugerida (`model.gearFor(v, prev)`):** la marcha más alta cuya fuerza de tracción a esa velocidad sea al menos `M.GEAR_PULL` (75%) de la mejor, con las vueltas reales (sin el embrague de arranque de `accel`), topada por lo que las cubiertas pueden transmitir (`accel(v)` pasado a fuerza), y bajo el 97% del limitador. Con `prev` se queda en la marcha que ya mostraba mientras dé al menos `M.GEAR_KEEP` (65%): evita que una curva en el borde entre dos marchas cambie de una a otra. Antes pedía 85% de la potencia máxima y bajaba una marcha de más (feedback de Pedrocita: "me dice 2da y la hago en 3ra a fondo"). Solo está probada contra las tablas de la Miata y el F1 de `smoke`; falta manejarla.
-- **En vivo** (se recalcula si cambian): compuesto, combustible (de a 5 l), reparto de frenos, ABS, grip de la pista, ángulos de ala.
-- **Calibración:** guarda las g más altas sostenidas 0.35 s por cada 10 km/h, sin ruedas afuera. Si el auto hace más que el modelo, sube el modelo (hasta x1.30; si una medición supera eso, la descarta como golpe). Solo sube, por auto, en `calib_<auto>.txt`. Si el modelo se pasa, lo corrige el aprendizaje por curva (al salirte baja esa curva).
-- **Márgenes separados:** velocidad en curva (0.95) y frenada (0.95).
-- **Colores:** rojo desde el punto de frenada (tu velocidad supera la de la línea). Antes, un tramo de aviso de amarillo a naranja que mide un porcentaje (`warnShare`, 50% por defecto) de la zona de frenada que viene: de tu velocidad a la de esa curva, con la frenada del modelo. Frenada fuerte = aviso largo; levantar = aviso corto. Los 3 colores (go, warning, brake) se eligen en Settings; el naranja es la mezcla de warning y brake.
-- **Chevrones:** estilo 4, dibujados con quads (una V), cada `gap` metros en puntos fijos de la pista. Los colores usan `useWhiteRefPoint` de `render.quad` para que se vean emisivos con HDR, de día y de noche.
-- **Línea óptima por auto:** la línea de la IA (`fast_lane.ai`) es la misma para todos los autos, así que se usa solo como punto de partida (`PA`). Los bordes salen de `ac.getTrackAISplineSides` (izquierda/derecha); cuál corresponde a nuestro "+costado" se decide votando en las curvas: en el vértice la línea de la IA va pegada al interior. Margen = medio ancho del auto (`halfWidth` del modelo: trocha/2 + ancho de cubierta/2) + `edge`.
-  Código en `lineopt.lua` (Lua puro, sin llamadas a CSP, así corre en el juego, en un worker o en las pruebas). Dos etapas, para que sea plug and play:
-  1. **Al cargar la pista (milisegundos):** línea de menor curvatura. Cada punto se mueve a donde su curvatura iguala la de sus vecinos (suavizado biarmónico: `(4(p₋₁+p₊₁) − p₋₂ − p₊₂)/6`), sin salir de los bordes. De grueso a fino: primero un punto cada 16 (32 m), después cada 8, 4, 2 y todos, rellenando los nuevos por interpolación (`M.LEVELS`, `M.LEVEL_ITERS`). **Ojo:** ir al medio simple de los vecinos minimiza el largo, no la curvatura, y la línea queda pegada al interior en toda la pista (pasó en la primera versión).
-  2. **En segundo plano (segundos):** línea más rápida para el auto. Puntos de control con la fórmula de separación mínima: una cuerda de largo L sobre una curva de radio R se aparta L²/(8R), así que para no apartarse más de `TOL` (5 cm) basta `L = √(8·TOL/curvatura)`, entre 6 y 80 m. Muchos en curvas, pocos en rectas. Empuja un punto de control por vez hacia un costado (la línea entre puntos sigue una mezcla coseno), recalcula las velocidades solo en el tramo afectado (400 m antes, 900 m después; los extremos conservan su velocidad) y se queda con el cambio si baja el tiempo de vuelta. Pasos de 0.8/0.4/0.2/0.1 m, 2 vueltas por paso, y una vuelta completa de control después de cada pasada.
-  Corre en un worker de CSP (`lineworker.lua`, otro núcleo; progreso por `ac.broadcastSharedEvent`); si no hay workers, en el hilo principal 4 ms por cuadro. Se guarda en `line_<auto>__<pista>.txt` con la etapa (`smooth`/`refined`); si el ajuste se cortó, sigue la próxima vez. La línea reemplaza a `P` y todo lo demás (curvas, aprendizaje, tu propia línea) se arma sobre ella; el aprendizaje sobre la línea óptima va en archivos aparte (`_opt`).
-  **Medido con `test-modelo.bat bench f1_2025_a525`** (pista falsa de 2.3 km, en MoonSharp, que es muchísimo más lento que el LuaJIT del juego): línea de la IA (centro) 40.59 s; suave 34.99 s en 0.8 s de MoonSharp; ajustada 34.20 s en 70 s de MoonSharp. La etapa suave da casi 90% de la mejora. Falta medir los tiempos reales en el juego (la ventana muestra cuántos ms tardó la línea suave).
-- `VCAP` = 420 km/h, para que las rectas nunca queden en rojo con autos rápidos.
+- **Tyre grip:** `DY_REF`/`DX_REF` of the fitted compound, with AC's load drop: `mu = DY_REF * (Fz/FZ0)^(LS_EXPY-1)`. Old tyres without `DY_REF`: `DY0 + DY1*Fz/1000`.
+- **Cornering:** sum of `mu*Fz` over the 4 wheels with lateral load transfer (CG height, track width), plus downforce split between the axles according to the position of each wing. Multiplied by `LAT_EFF` (0.92) for slip, camber, etc.
+- **CG height:** `radius - BASEY` on each axle (checked: Miata 0.45 m, F1 0.29 m).
+- **Wings:** `CL(angle) * CL_GAIN * CHORD * SPAN`. The angle comes from the setup (`ac.getSetupSpinnerValue('WING_n')`) or from `ANGLE`. The ride-height multipliers (`LUT_GH_CL`) are taken as 1 unless the table never reaches 1. Positive CL = downforce.
+- **Brakes:** `MAX_TORQUE` is per wheel (with the total, a GT3 would not reach 0.9 g). Without ABS the axle that locks first limits, according to the bias; with ABS each axle gives what it can. Adds aerodynamic drag.
+- **Acceleration:** best gear at each speed with `power.lut * (1 + turbo)` (`WASTEGATE` if it is lower than `MAX_BOOST`; turbos add up), traction of the driven axle and drag. The app learns the real acceleration anyway.
+- **Suggested gear (`model.gearFor(v, prev)`):** the highest gear whose tractive force at that speed is at least `M.GEAR_PULL` (75%) of the best one, with the real revs (without the launch clutch of `accel`), capped by what the tyres can transmit (`accel(v)` turned into force), and under 97% of the limiter. With `prev` it stays in the gear it was already showing as long as it gives at least `M.GEAR_KEEP` (65%): this keeps a corner on the edge between two gears from flipping between them. It used to ask for 85% of the maximum power and dropped one gear too many (feedback from Pedrocita: "it says 2nd and I take it in 3rd flat out"). It has only been tested against the Miata and F1 tables of `smoke`; it still has to be driven.
+- **Live** (recomputed when they change): compound, fuel (in steps of 5 l), brake bias, ABS, track grip, wing angles.
+- **Calibration:** keeps the highest g held for 0.35 s for every 10 km/h, with no wheels outside. If the car does more than the model, the model goes up (to x1.30; if a measurement goes above that, it is dropped as a knock). It only goes up, per car, in `calib_<car>.txt`. If the model overshoots, the per-corner learning corrects it (when you go off, that corner goes down).
+- **Separate margins:** corner speed (0.95) and braking (0.95).
+- **Colours:** red from the brake point (your speed is above the line's). Before it, a warning stretch from yellow to orange that measures a percentage (`warnShare`, 50% by default) of the braking zone ahead: from your speed to that corner's, with the model's braking. Hard braking = long warning; lifting = short warning. The 3 colours (go, warning, brake) are chosen in Settings; orange is the mix of warning and brake.
+- **Chevrons:** style 4, drawn with quads (a V), every `gap` metres at fixed points of the track. The colours use `useWhiteRefPoint` of `render.quad` so they look emissive with HDR, by day and by night.
+- **Optimal line per car:** the AI line (`fast_lane.ai`) is the same for every car, so it is only used as a starting point (`PA`). The edges come from `ac.getTrackAISplineSides` (left/right); which one is our "+side" is decided by voting in the corners: at the apex the AI line hugs the inside. Margin = half the car's width (`halfWidth` of the model: track width/2 + tyre width/2) + `edge`.
+  Code in `lineopt.lua` (pure Lua, no CSP calls, so it runs in the game, in a worker or in the tests). Two stages, to make it plug and play:
+  1. **When the track loads (milliseconds):** least-curvature line. Each point moves to where its curvature equals its neighbours' (biharmonic smoothing: `(4(p₋₁+p₊₁) − p₋₂ − p₊₂)/6`), without leaving the edges. Coarse to fine: first one point in 16 (32 m), then every 8, 4, 2 and all of them, filling the new ones by interpolation (`M.LEVELS`, `M.LEVEL_ITERS`). **Careful:** going to the plain midpoint of the neighbours minimises the length, not the curvature, and the line ends up hugging the inside on the whole track (it happened in the first version).
+  2. **In the background (seconds):** fastest line for the car. Control points with the minimum-separation formula: a chord of length L on a curve of radius R strays L²/(8R), so to stay within `TOL` (5 cm) it is enough to use `L = √(8·TOL/curvature)`, between 6 and 80 m. Many in corners, few on straights. It pushes one control point at a time to one side (the line between points follows a cosine blend), recomputes the speeds only over the affected stretch (400 m before, 900 m after; the ends keep their speed) and keeps the change if the lap time goes down. Steps of 0.8/0.4/0.2/0.1 m, 2 laps per step, and a full control lap after each pass.
+  It runs in a CSP worker (`lineworker.lua`, another core; progress through `ac.broadcastSharedEvent`); if there are no workers, in the main thread 4 ms per frame. It is saved in `line_<car>__<track>.txt` with the stage (`smooth`/`refined`); if the tuning was cut short, it continues next time. The line replaces `P` and everything else (corners, learning, your own line) is built on top of it; the learning on the optimal line goes in separate files (`_opt`).
+  **Measured with `test-modelo.bat bench f1_2025_a525`** (fake 2.3 km track, in MoonSharp, which is far slower than the game's LuaJIT): AI line (centre) 40.59 s; smooth 34.99 s in 0.8 s of MoonSharp; tuned 34.20 s in 70 s of MoonSharp. The smooth stage gives almost 90% of the improvement. The real times in the game still have to be measured (the window shows how many ms the smooth line took).
+- `VCAP` = 420 km/h, so straights never turn red with fast cars.
 
-## Probar en el juego
+## Trying it in the game
 
-1. `install.bat` (con el juego cerrado).
-2. En pista: barra de apps → CarLine (y CarLine HUD si se quiere). La app apaga sola la línea ideal del juego (comando `IDEAL_LINE`, el de `cfg\controls.ini`, tecla I por defecto); si queda prendida, apretar la tecla.
-3. Pestaña Settings → "Car data": muestra lo que leyó del auto. Si dice "Car data not available", anotar el mensaje.
+1. `install.bat` (with the game closed).
+2. On track: apps bar → CarLine (and CarLine HUD if wanted). The app turns off the game's ideal line by itself (the `IDEAL_LINE` command, the one in `cfg\controls.ini`, key I by default); if it stays on, press the key.
+3. Settings tab → "Car data": shows what it read from the car. If it says "Car data not available", note the message.
 
-## Pendiente / ideas
+## Pending / ideas
 
-- Temperatura y desgaste de cubiertas (`PERFORMANCE_CURVE`, `WEAR_CURVE`): ahora no se usan, la calibración y el aprendizaje compensan.
-- Multiplicador por altura de las alas (`LUT_GH_CL`) con la altura real del auto (`car.rideHeight`).
-- Confirmar en el juego que `getSetupSpinnerValue('WING_n')` da el ángulo y no la cantidad de clicks (se ve en Settings → "Wings").
+- Tyre temperature and wear (`PERFORMANCE_CURVE`, `WEAR_CURVE`): not used now, calibration and learning compensate.
+- Ride-height multiplier of the wings (`LUT_GH_CL`) with the car's real ride height (`car.rideHeight`).
+- Confirm in the game that `getSetupSpinnerValue('WING_n')` gives the angle and not the number of clicks (visible in Settings → "Wings").
 
-## Errores y log
+## Errors and log
 
-- `logs.bat` muestra `carline.log` (en la carpeta de la app en el juego) y las líneas de CarLine del log de CSP (`Documents\Assetto Corsa\logs\custom_shaders_patch.log`).
-- `carline.log`: cada error distinto una sola vez, con el stack, más datos útiles (modelo del auto, bordes de la pista, cuánto tardó la línea). Guarda las últimas 300 líneas entre sesiones. La ventana muestra el último error.
-- Los errores que impiden que la app cargue (sintaxis, límites de LuaJIT) solo aparecen en el log de CSP: pasan antes de que la app pueda escribir el suyo.
-- **Límites de LuaJIT** que MoonSharp no controla y `test-modelo.bat check` sí: como mucho 200 variables locales vivas a la vez por función y 60 upvalues. El 2026-11-02 la app no cargó por pasarse (216 locales en el archivo principal). Por eso las secciones del auto, de la línea y de la ventana van en bloques `do ... end` y los colores en la tabla `C`.
+- `logs.bat` shows `carline.log` (in the app's folder in the game) and the CarLine lines of CSP's log (`Documents\Assetto Corsa\logs\custom_shaders_patch.log`).
+- `carline.log`: each distinct error only once, with the stack, plus useful data (car model, track edges, how long the line took). It keeps the last 300 lines between sessions. The window shows the last error.
+- The errors that stop the app from loading (syntax, LuaJIT limits) only appear in CSP's log: they happen before the app can write its own.
+- **LuaJIT limits** that MoonSharp does not check and `test-modelo.bat check` does: at most 200 live local variables at a time per function and 60 upvalues. On 2026-11-02 the app did not load because it went over (216 locals in the main file). That is why the car, line and window sections are in `do ... end` blocks and the colours in the `C` table.
 
-## Noche, lluvia y agarre en vivo (v0.4.0)
+## Night, rain and live grip (v0.4.0)
 
-- **Noche:** `ac.getSunPitchAngle()` y el reloj no sirven con Pure (el reloj marca la noche y el sol queda en 40 grados). Se mide el color del cielo que el juego dibuja (`ac.getSim().skyColor`, luminancia) relativo al cielo mas brillante visto (0.2186 al mediodia en Nordschleife). Con nubes de lluvia el cielo tambien baja, asi que el brillo de noche puede entrar de dia. El brillo de noche cuenta x5 (a la noche la exposicion sube y el mismo numero se veia unas 5 veces mas debil), y la mezcla dia/noche es geometrica para que en el crepusculo no baje de ninguno de los dos.
-- **Pure fuerza la hora:** el plan que carga la app PurePlanner (`LAST_USED`) pisa la hora de CM y la fecha de verano. No es de CarLine.
-- **Agarre en mojado:** `roadGrip` del juego no cambia con la lluvia (se vio 0.938 con agua 0.00 y 0.60). Se usa `rainWater`: recorte = `wetLoss * agua`, x0.25 con goma de lluvia (nombre con wet/rain/inter). En curva se suma un 25% mas del recorte. Aquaplaning: velocidad `9*sqrt(psi)` nudos (PRESSURE_IDEAL del `tyres.ini`), x1.25 con goma de lluvia, x `(1 + 4*(1-agua)^2)`; la perdida crece de 0.6x a 1.3x esa velocidad, y 1.3x es el tope de recta (`model.vWetCap`). Todo es cero con agua 0: en seco el modelo es identico.
-- **Tramos del tope de recta (`KCP`):** se pintan con los colores pero se dibujan planos, y el HUD dice SLOW DOWN; solo la zona de frenada real se levanta.
-- **Agarre en vivo (`PAL.trackSlip`):** `ndSlip` de las 4 ruedas > 1.5 (o angulo entre el auto y su velocidad > 25 grados) durante 0.15 s baja el multiplicador 5% (una vez por deslizamiento, piso 0.6); si el auto sostiene mas g laterales que `latAcc(v)` sin deslizar, sube hasta 10%/s (tope 1.3). Solo con agua en el asfalto. Cada cambio queda en `carline.log`.
-- **Compuestos del Aston Martin GT3 evo:** el mod define la goma de lluvia con el mismo mu que la slick (1.75), asi que la diferencia en mojado sale solo del recorte por agua.
-- **`carline.log`** guarda cada 5 s las condiciones (agarre, humedad, agua, cielo, brillo, hora) cuando cambia algo; sirve para ajustar los umbrales manejando.
+- **Night:** `ac.getSunPitchAngle()` and the clock are no use with Pure (the clock says night and the sun stays at 40 degrees). Instead it measures the sky colour the game draws (`ac.getSim().skyColor`, luminance) relative to the brightest sky seen (0.2186 at noon on the Nordschleife). With rain clouds the sky also gets darker, so the night brightness can kick in by day. The night brightness counts x5 (at night the exposure goes up and the same number looked about 5 times weaker), and the day/night mix is geometric so that at twilight it does not drop below either of the two.
+- **Pure forces the time:** the plan that the PurePlanner app loads (`LAST_USED`) overrides CM's time and the summer date. It is not CarLine's doing.
+- **Wet grip:** the game's `roadGrip` does not change with rain (0.938 was seen with water 0.00 and 0.60). `rainWater` is used instead: cut = `wetLoss * water`, x0.25 with a rain tyre (name with wet/rain/inter). In corners a further 25% of the cut is added. Aquaplaning: speed `9*sqrt(psi)` knots (PRESSURE_IDEAL of `tyres.ini`), x1.25 with a rain tyre, x `(1 + 4*(1-water)^2)`; the loss grows from 0.6x to 1.3x that speed, and 1.3x is the straight-line cap (`model.vWetCap`). Everything is zero with water 0: in the dry the model is identical.
+- **Straight-cap stretches (`KCP`):** they are painted with the colours but drawn flat, and the HUD says SLOW DOWN; only the real braking zone is raised.
+- **Live grip (`PAL.trackSlip`):** `ndSlip` of the 4 wheels > 1.5 (or an angle between the car and its velocity > 25 degrees) for 0.15 s lowers the multiplier by 5% (once per slide, floor 0.6); if the car holds more lateral g than `latAcc(v)` without sliding, it goes up at up to 10%/s (cap 1.3). Only with water on the asphalt. Every change goes into `carline.log`.
+- **Compounds of the Aston Martin GT3 evo:** the mod defines the rain tyre with the same mu as the slick (1.75), so the difference in the wet comes only from the water cut.
+- **`carline.log`** saves the conditions every 5 s (grip, wetness, water, sky, brightness, time) when something changes; it is useful to tune the thresholds while driving.
 
-## Tráfico, aceleración y sonda (v0.7.0)
+## Traffic, acceleration and probe (v0.7.0)
 
-- **Aprendizaje con tráfico (`S.soloOnly`, prendido por defecto):** `PAL.othersOnTrack()` cuenta los otros autos que no están en boxes (IA incluida; `sim.carsCount`, medio segundo de caché). Si hay alguno durante un pase (`pass.traffic`, también si aparece a mitad de la curva), el pase no cambia la velocidad: ni el aprendizaje provisional del ápice, ni `c.mult`/`c.bmult` al terminar, ni el castigo por salirse o girar. `judgeLine` (línea propia, límites laterales) sigue corriendo y los pases limpios se siguen contando. Con tráfico de IA casi siempre prendido, la velocidad casi no aprende: es a propósito, se apaga en Drive.
-- **Aceleración aprendida (`ACCL`):** antes solo subía; ahora sigue al auto en los dos sentidos y no pasa de 1.15 × `model.accel(v)`. La calibración por auto (`calib_*.txt`) sigue siendo solo de subida, como se describe arriba.
-- **Línea ideal del juego:** el comando es `IDEAL_LINE` (sección de `cfg\controls.ini`; la tecla por defecto es I, sin modificador). Se manda hasta 3 veces cada 2 s mientras siga prendida, y el log dice qué devolvió.
-- **Banda de agua en los bordes:** sigue siendo estática (`wetEdge`, 1 m con la pista totalmente mojada). Los archivos de la pista no traen datos de agua (`rainWater` es un número global); CSP da `require('shared/sim/surfaces').raycastDetailed(pos, dir, largo)` con la superficie bajo un punto (tipo, agarre, `dirtAdditive`, si es pista válida). La sonda (`S.probe`, bloque de diagnóstico de Look, apagada por defecto) lo lee cada 30 m a lo ancho de la pista y lo guarda en `probe.log` junto con `rainWater`/`rainWetness`: manejando la misma vuelta en seco y en lluvia se ve si el borde mojado se distingue. Si no, el camino es aprender por telemetría dónde pierde agarre el auto.
+- **Learning with traffic (`S.soloOnly`, on by default):** `PAL.othersOnTrack()` counts the other cars that are not in the pits (AI included; `sim.carsCount`, half a second of cache). If there is any during a pass (`pass.traffic`, also if one shows up mid-corner), the pass does not change the speed: not the provisional apex learning, not `c.mult`/`c.bmult` at the end, not the penalty for going off or spinning. `judgeLine` (own line, lateral limits) keeps running and clean passes are still counted. With AI traffic almost always on, the speed almost does not learn: that is on purpose, and it is switched off in Drive.
+- **Learned acceleration (`ACCL`):** it used to only go up; now it follows the car both ways and does not go over 1.15 × `model.accel(v)`. The per-car calibration (`calib_*.txt`) is still up-only, as described above.
+- **Game's ideal line:** the command is `IDEAL_LINE` (section of `cfg\controls.ini`; the default key is I, no modifier). It is sent up to 3 times every 2 s while it stays on, and the log says what it returned.
+- **Water band at the edges:** still static (`wetEdge`, 1 m with the road fully wet). The track files carry no water data (`rainWater` is a single global number); CSP gives `require('shared/sim/surfaces').raycastDetailed(pos, dir, length)` with the surface under a point (type, grip, `dirtAdditive`, whether it is valid track). The probe (`S.probe`, diagnostics block in Look, off by default) reads it every 30 m across the track and saves it to `probe.log` together with `rainWater`/`rainWetness`: driving the same lap dry and wet shows whether the wet edge can be told apart. If not, the way forward is to learn from telemetry where the car loses grip.

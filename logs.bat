@@ -1,8 +1,8 @@
 @echo off
-rem Muestra los errores y avisos de CarLine:
-rem  1) carline.log, el log de la app (errores con detalle, datos del auto, tiempos de la linea).
-rem  2) Las lineas de CarLine en el log de CSP. Ahi aparecen los errores que impiden que la app cargue
-rem     (por ejemplo, de sintaxis), que pasan antes de que la app pueda escribir su propio log.
+rem Shows CarLine's errors and warnings:
+rem  1) carline.log, the app's log (errors in detail, car data, line timings).
+rem  2) CarLine's lines in CSP's log. That is where the errors that stop the app from loading show up
+rem     (syntax errors, for example), because they happen before the app can write its own log.
 
 setlocal
 set "APP=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\apps\lua\CarLine"
@@ -12,12 +12,12 @@ echo ===== carline.log =====
 if exist "%APP%\carline.log" (
     powershell -NoProfile -Command "Get-Content -LiteralPath '%APP%\carline.log' -Tail 60"
 ) else (
-    echo ^(todavia no hay; se crea con el primer aviso^)
+    echo ^(none yet; it is created with the first warning^)
 )
 echo.
-echo ===== custom_shaders_patch.log (ultima sesion, lineas de CarLine) =====
+echo ===== custom_shaders_patch.log (last session, CarLine lines) =====
 if exist "%CSPLOG%" (
     findstr /i /c:"CarLine" "%CSPLOG%"
 ) else (
-    echo ^(no encontre el log de CSP^)
+    echo ^(CSP's log was not found^)
 )
