@@ -11,7 +11,7 @@ A CSP Lua app for Assetto Corsa: a racing line computed from the data of the car
   - `ui\core.lua` and `ui\tabs.lua`: the window (widgets, HUD, map, corners table; tabs and the two windows). Nothing that loads from the worker uses `St`: `lineopt.lua` and `lineworker.lua` stay pure.
   - `carmodel.lua`: the car model. Reads `tyres.ini`, `aero.ini`, `brakes.ini`, `electronics.ini`, `car.ini`, `suspensions.ini`, `drivetrain.ini`, `engine.ini` and `power.lut` (from `data.acd` or from the `data` folder) and builds tables by speed: maximum lateral grip, braking and acceleration.
 - `install.bat` → copies the app to `assettocorsa\apps\lua\CarLine`. It does not delete what was learned.
-- `test-modelo.bat` → tests without opening the game (needs the DLLs of the compiled Content Manager in `C:\Users\agusb\ac-contentmanager`):
+- `test-modelo.bat` → tests without opening the game (needs the DLLs of the compiled Content Manager in `%USERPROFILE%\ac-contentmanager`):
   - `test-modelo.bat` → model table for all the race cars (cornering g at 80–250 km/h, braking, top speed, speed in corners of radius 30/100/300 m).
   - `test-modelo.bat f1_2025_a525 ks_mazda_miata` → those cars.
   - `test-modelo.bat raw <car> <file>` → shows a data file of the car (decrypts `data.acd`).

@@ -7,11 +7,12 @@ rem        test-modelo.bat raw ks_mazda_miata tyres.ini   -> shows a data file o
 setlocal
 set "ROOT=%~dp0"
 set "CARS=C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\cars"
-set "LIBS=C:\Users\agusb\ac-contentmanager\actools\AcManager\bin\x86\Release"
+if not defined CM_SRC set "CM_SRC=%USERPROFILE%\ac-contentmanager"
+set "LIBS=%CM_SRC%\actools\AcManager\bin\x86\Release"
 set "OUT=%ROOT%tools\bin"
 
 if not exist "%LIBS%\AcTools.dll" (
-    echo The Content Manager DLLs are missing: run C:\Users\agusb\ac-contentmanager\build.bat once.
+    echo The Content Manager DLLs are missing: run %CM_SRC%\build.bat once ^(set CM_SRC if Content Manager is elsewhere^).
     exit /b 1
 )
 

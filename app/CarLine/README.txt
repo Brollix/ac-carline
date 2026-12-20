@@ -1,9 +1,13 @@
-CARLINE v0.7.0 - Racing line computed from your car's data
-=========================================================
+CARLINE v0.7.3 - A racing line for Assetto Corsa that knows your car
+====================================================================
 
-A dynamic racing line for Assetto Corsa. Instead of guessing how much grip
-the car has, it reads the car's own physics data and works out how hard it
-can corner, brake and accelerate at every speed:
+CarLine draws the fastest line on the track and tells you when to brake,
+using the real physics data of the car you're driving: tyres, downforce,
+brakes and engine. An F1 car, a GT3 or a road car on street tyres each get
+their own line from the first lap, with no setup. Works day and night, dry
+and wet.
+
+It reads the same physics files the game uses (packed data.acd included):
 
 - tyres.ini: friction of the compound you're on, and how it drops with load
 - aero.ini: downforce and drag of every wing, at the angle of your setup
@@ -11,53 +15,69 @@ can corner, brake and accelerate at every speed:
 - car.ini, suspensions.ini: mass with your fuel, weight distribution, CG
 - drivetrain.ini, engine.ini, power.lut: gears, torque, turbo, traction
 
-So an F1 car gets ~4 g at 200 km/h and a road car on street tyres ~0.9 g,
-from the first lap. Track grip, compound, fuel, brake bias and wing angles
-are followed live.
+Tyre compound, fuel, brake bias, ABS, track grip and wing angles are
+followed live. If the car holds more g than its data predicts, the model is
+raised for that car and saved.
 
-The line itself is computed for your car too. When the track loads, it
-computes the least-curvature line inside the track edges (milliseconds),
-so a good line is there right away. Then it tunes it for your car on
-another CPU core and updates it when done. Saved per car and track.
+When the track loads it computes the least-curvature line inside the track
+edges (milliseconds), so a good line is there right away. Then it tunes it
+for your car on another CPU core (no FPS cost) and updates it when done.
+Saved per car and track.
 
-While you drive, it watches the g-forces the car really holds. If the car
-does more than its data predicts, the model is raised (per car, saved).
-On top of that, per-corner learning fine-tunes each corner: clean faster
-passes move the brake point later, going off moves it earlier. With other
-cars on track the speed doesn't learn (a slipstream makes a pass look faster
-than it is); your line and the lateral limits still do. A switch in Drive
-turns this off.
+Every corner learns from your passes: a clean pass faster than the target
+moves its brake point later, going off moves it earlier. With other cars on
+track the speed doesn't learn (a slipstream makes a pass look faster than
+it is); your line and the lateral limits still do.
+
+Night is read from the sky the game renders, not from the clock, so it
+works with weather mods like Pure. In the rain it takes grip off for the
+water, the tyre type and the speed (aquaplaning), and a slide makes the
+line more cautious.
 
 REQUIREMENTS
 - Content Manager + Custom Shaders Patch (CSP).
-- A track with ai/fast_lane.ai (almost all have it).
+- A track with ai/fast_lane.ai (almost all tracks have it).
 
 INSTALL
-1. Copy this folder to assettocorsa\apps\lua\CarLine.
-2. The game's ideal line is turned off by the app (if not, press its key: I by default).
-3. On track: apps bar (right edge) -> "CarLine" and optionally "CarLine HUD".
+1. Drag the zip into Content Manager and click Install, or copy this folder
+   to assettocorsa\apps\lua\CarLine.
+2. On track: apps bar (right edge of the screen) -> CarLine.
+   CarLine HUD is a small window with just the brake call.
+3. CarLine turns off the game's own ideal line by itself. If it stays on,
+   press its key (I by default).
+When updating, overwrite this folder: what CarLine learned is kept.
 
 READING THE LINE
-- Green (CLEAR): you have margin.
-- Yellow / orange (READY): braking zone coming, or on a wet road you are
-  close to the top speed the straight allows.
-- Red (BRAKE): at your current speed you can't make that part of the track.
-  Brake as late as possible once it reaches your car.
-- A marker across the line (violet by default) shows the exact brake point.
-- Ctrl+Shift+D turns the line on/off.
+- Green (CLEAR): you have margin. Keep going.
+- Yellow to orange (READY): a braking zone is coming. Get ready.
+- Red (BRAKE): at this speed you can't make that part of the track.
+  Brake as late as possible once the red reaches your car.
+- The violet circle on the road is the brake point. It fades as the braking
+  still needed gets smaller: ease off the brake with it (trail braking).
+  The number in it is the gear to be in for that corner.
+- SLOW DOWN (HUD): wet road, you're close to the top speed this straight
+  allows. SLIP (HUD): a tyre just went past its grip peak on a wet road.
+- Ctrl+Shift+D turns the line on and off.
 
 TABS
-- Drive: line on/off, brake point marker, game's ideal line off, fastest
-  line for this car. Pick the style and its settings show under it. Car
-  tuning (closed): grip/braking multipliers, wet grip loss, margins (1.00 =
-  on the limit; warns too late -> lower it, too early -> raise it).
-- Look: colours, day/night brightness, distance ahead, warning length, and
-  the brake marker (size, position against the line, fade, preview).
+- Drive: "What am I looking at?", show the line, brake point marker, turn
+  off the game's ideal line, Learn speed only when alone on track, fastest
+  line for this car (progress, Recompute), line style and its settings.
+  Car tuning (closed): grip and braking multipliers, wet grip loss, corner
+  and braking margins (1.00 = on the limit; warns too late -> lower it,
+  too early -> raise it).
+- Look: the colours, Day and Night brightness with Preview night, distance
+  ahead, Ready zone, and the brake marker (markers at once, size, gear
+  number size, position, fade, preview).
 - Laps: ideal lap time against your best, sector times, and (closed) what
-  it learned per corner, reset, track map.
+  it learned per corner, reset and the track map.
 - About: version, author and Discord for feedback.
 
 The car's data is always used and learning is always on.
+
+PROBLEMS
+carline.log in this folder has the errors and the car model. Send it with
+your report: github.com/Brollix/ac-carline/issues
 
 LICENSE
 Copyright (c) 2026 Brollix. Free for personal use; no selling or

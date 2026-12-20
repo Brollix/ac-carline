@@ -5,7 +5,7 @@ Date: 2026-11-06. Read-only study; nothing in the game was run. Everything marke
 Sources read:
 - CSP Lua SDK stubs: `...\assettocorsa\extension\internal\lua-sdk\ac_apps\lib.lua` (18,443 lines; the full app API; `ac_car_cphys`, `ac_track_script`, `ac_new_modes`, `ac_tools`, `ac_online_script` add no track/physics data an app can use), `...\extension\internal\lua-shared\sim\{surfaces,ghost,cars,weather,ai,motec}.lua`, `lua-shared\utils\binary.lua`.
 - CarLine code: `app\CarLine\{CarLine,carmodel,lineopt,lineworker,cl_cfg,cl_state}.lua`, `ui\{core,tabs}.lua` (the "used" column comes from grep, not memory).
-- Game files: 131 `fast_lane.ai`, 89 `ideal_line.ai`, 131 `surfaces.ini`, 203 cars' data via `tools\bin\CarModelTester.exe ... raw <car> <file>`, `extension\config\rain_fx.ini`, track `extension\ext_config.ini`. Content Manager source (`C:\Users\agusb\ac-contentmanager\actools\AcTools\AiFile\AiPointExtra.cs`) for the `.ai` layout.
+- Game files: 131 `fast_lane.ai`, 89 `ideal_line.ai`, 131 `surfaces.ini`, 203 cars' data via `tools\bin\CarModelTester.exe ... raw <car> <file>`, `extension\config\rain_fx.ini`, track `extension\ext_config.ini`. Content Manager source (`%USERPROFILE%\ac-contentmanager\actools\AcTools\AiFile\AiPointExtra.cs`) for the `.ai` layout.
 - Real CarLine output in the installed app folder: `...\assettocorsa\apps\lua\CarLine\calib_*.txt` (21 cars) and `carline.log`.
 - Scratch scripts (decoders, scans) are in the session scratchpad, not in the repo.
 
