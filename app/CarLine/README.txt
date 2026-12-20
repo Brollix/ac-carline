@@ -71,7 +71,7 @@ TABS
   number size, position, fade, preview).
 - Laps: ideal lap time against your best, sector times, and (closed) what
   it learned per corner, reset and the track map.
-- About: version, author and Discord for feedback.
+- About: version, author, Discord for feedback, and the GitHub page (newest version, issues, contributions).
 
 The car's data is always used and learning is always on.
 
