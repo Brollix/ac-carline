@@ -1,4 +1,8 @@
-# CarLine
+<p align="center"><img src="docs/images/logo.png" width="96" alt="CarLine logo"></p>
+
+<h1 align="center">CarLine</h1>
+
+![CarLine at Eau Rouge: the line turns yellow before the corner and the violet circle shows the brake point and the gear](docs/images/eau-rouge.jpg)
 
 **A racing line for Assetto Corsa that knows your car.**
 It draws the fastest line on the track and tells you when to brake, using the real physics data of the car you're driving: tyres, downforce, brakes and engine. An F1 car, a GT3 or a road car on street tyres each get their own line from the first lap, with no setup.
@@ -30,6 +34,8 @@ The line is a colour code. You don't need to read numbers:
 | **Red** | **BRAKE** | At this speed you can't make that part of the track | Brake as late as possible once the red reaches your car |
 
 The violet **circle** on the road is the brake point. It fades as the braking still needed gets smaller: ease off the brake with it (trail braking). The **number** in it is the gear to be in for that corner. Only the nearest one is drawn (**Markers at once** in Look). The red markers stand up and fall like dominoes as you brake. The warning length follows how hard the stop is: a big stop warns early, a small lift barely shows.
+
+![Braking into La Source: red line, the brake point circle with gear 1, and BRAKE in the HUD](docs/images/brake.jpg)
 
 **Extra words in the HUD**
 
@@ -114,6 +120,8 @@ On a dry road none of this applies.
 | **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (how many at once, size, gear number size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
 | **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, reset and the track map |
 | **About** | Version, author and Discord for feedback |
+
+<p align="center"><img src="docs/images/laps-tab.png" width="340" alt="The Laps tab: ideal lap, your best, what it learned per corner and the track map"></p>
 
 The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it (or there are other cars on track).
 
