@@ -119,7 +119,7 @@ On a dry road none of this applies.
 | **Drive** | **What am I looking at?** (closed: explains the colours, the circle and the number in it), show the line, brake point marker on/off, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with progress and **Recompute**. Pick the line style (Chevrons, Arrows, Blocks, Line) and its own settings appear right under it (width, thickness, spacing, wave height, height). **Car tuning** (closed): grip and braking multipliers, wet grip loss, corner and braking margins |
 | **Look** | The four colours (click a swatch for a colour picker), **Day** and **Night** brightness with **Preview night**, distance ahead, **Ready zone**, and the brake marker (how many at once, size, gear number size, side, up or down, forward or back, fade, and a preview on the line ahead of the car) |
 | **Laps** | Ideal lap time, your best and the gap, a table of sector times with the best sectors added up, and a closed section with what it learned per corner, reset and the track map |
-| **About** | Version, author and Discord for feedback |
+| **About** | Version, author, Discord for feedback, and the GitHub page (newest version, issues, contributions) |
 
 <p align="center"><img src="docs/images/laps-tab.png" width="340" alt="The Laps tab: ideal lap, your best, what it learned per corner and the track map"></p>
 
@@ -129,24 +129,9 @@ The car's data is always used and learning is always on: if it doesn't learn a c
 
 </details>
 
-<details>
-<summary><b>Development</b></summary>
+## Contributing
 
-- `app/CarLine/`: the app as it goes into the game. `carmodel.lua` is the car model, `lineopt.lua` the line optimizer (run by `lineworker.lua` on another core), `CarLine.lua` the rest.
-- `install.bat`: copies the app into the game folder, keeping what it learned.
-- `package.bat`: builds the distributable zip in `dist/`.
-- `logs.bat`: shows the app's log (`carline.log` in the app folder: errors with stack traces, car model, line timings) and CarLine's lines from CSP's log (load errors).
-- `test-modelo.bat`: offline tests against the installed cars, using Content Manager's AcTools to read car data and MoonSharp to run the Lua code:
-  - no arguments: model table for every race car;
-  - `<carId> ...`: those cars;
-  - `raw <carId> <file>`: prints a car data file (decrypts `data.acd`);
-  - `check`: syntax check, plus the LuaJIT limits MoonSharp doesn't enforce (200 locals alive at once, 60 upvalues per function);
-  - `smoke <carId>`: runs the whole app with a mocked CSP on a fake track;
-  - `bench <carId> [iterations]`: lap time vs computing time of each line pass.
-
-The tests need a Content Manager build for its DLLs (path set at the top of `test-modelo.bat`).
-
-</details>
+Bug reports and ideas are welcome in [Issues](../../issues) or on Discord (**Brollix**); `carline.log` in the app folder helps a lot. Want to send a pull request? Open an issue first so we can talk it through. Contributions are accepted at my discretion and ship under the same license.
 
 ---
 

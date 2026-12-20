@@ -3266,7 +3266,7 @@ local function tabLook()
 end
 
 -- Signature: author and where to reach them. The version is read from manifest.ini, so it never goes stale.
-PAL.credits = { app = 'CarLine', author = 'Brollix', discord = 'Brollix' }
+PAL.credits = { app = 'CarLine', author = 'Brollix', discord = 'Brollix', github = 'https://github.com/Brollix/ac-carline' }
 local function appVersion()
   if PAL.version then return PAL.version end
   local ok, text = pcall(function() return io.load(__dirname .. '/manifest.ini') end)
@@ -3285,6 +3285,12 @@ local function tabAbout()
   ui.sameLine()
   if ui.button('Copy##discord') then pcall(ac.setClipboardText, c.discord) end
   hint('Bugs, ideas or how it drives for you: find me there.')
+  offY(6)
+  header('GitHub')
+  if ui.button('Open##github') then pcall(os.openURL, c.github) end
+  ui.sameLine()
+  if ui.button('Copy link##github') then pcall(ac.setClipboardText, c.github) end
+  hint('Newest version first, issues, and contributions: open an issue before a pull request.')
 end
 
 local TABS = {
