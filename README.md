@@ -50,7 +50,7 @@ Press **Ctrl+Shift+D** to turn the line on and off.
 
 ## Install
 
-1. Download `CarLine-v*.zip` from [Releases](../../releases).
+1. Download `CarLine-v*.zip` from [Releases](../../releases) or from [OverTake](https://www.overtake.gg/downloads/carline.90013/).
 2. Drag it into Content Manager and click **Install**.
    (Or extract it into your Assetto Corsa folder so the files end up in `assettocorsa\apps\lua\CarLine`.)
 3. On track, open the apps bar (right edge of the screen) and enable **CarLine**.
