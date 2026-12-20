@@ -133,6 +133,10 @@ The car's data is always used and learning is always on: if it doesn't learn a c
 
 Bug reports and ideas are welcome in [Issues](../../issues) or on Discord (**Brollix**); `carline.log` in the app folder helps a lot. Want to send a pull request? Open an issue first so we can talk it through. Contributions are accepted at my discretion and ship under the same license.
 
+## Support
+
+CarLine is free. If it helps you, you can buy me a coffee on [PayPal](https://paypal.me/Brollix). Thanks!
+
 ---
 
 [Changelog](CHANGELOG.md) · [License](LICENSE): Copyright (c) 2026 Brollix. Source-available, all rights reserved: free for personal use, no selling or redistributing modified copies.
