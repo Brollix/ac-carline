@@ -137,6 +137,10 @@ Bug reports and ideas are welcome in [Issues](../../issues) or on Discord (**Bro
 
 CarLine is free. If it helps you, you can buy me a coffee on [PayPal](https://paypal.me/Brollix). Thanks!
 
+## Credits
+
+CarLine started from [Domino Line](https://github.com/valentinopign/domino-line) by legg (MIT License): the coloured blocks, the domino effect and the first version of the per-corner learning come from there. The car model, the line optimizer, rain and night handling and the rest were built on top for CarLine. See [LICENSE](LICENSE).
+
 ---
 
 [Changelog](CHANGELOG.md) · [License](LICENSE): Copyright (c) 2026 Brollix. Source-available, all rights reserved: free for personal use, no selling or redistributing modified copies.
