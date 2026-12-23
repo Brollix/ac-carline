@@ -35,6 +35,9 @@ M.SWEEPS = 2
 -- 0.4-0.8% of the lap (Spa 1.1 s, Laguna Seca, Imola and Miami about 0.45 s); this one gets nearly all of it back, in
 -- about 6-10x the time.
 M.HEAVY = { tol = 0.015, lmin = 3, sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
+M.POLISH = 4        -- [1 2 1]/4 smoothing passes after every sweep of the fastest-line stage (0 = off)
+M.POLISH_TOL = 0.005 -- s: a smoothed line is kept unless it is slower than this (checked after every sweep)
+M.POLISH_END_TOL = 0.02 -- s: the same, once more at the end
 M.BACK = 400        -- m of track before a change whose speeds are recomputed (braking reaches back)
 M.FWD = 900         -- m after it (acceleration reaches further)
 
@@ -242,6 +245,27 @@ function M.run(inp, mode, n0, report, o)
     return BS[0]
   end
 
+  -- polish: a few [1 2 1]/4 passes over the offsets, after every sweep. Nudges closer than the 16 m curvature window
+  -- leave small S bends the lap model cannot see (Lausitzring, heavy pass: 18 kinks over 5 cm between points 2 m apart,
+  -- drawn as a zig-zag; Spa 141). Smoothing them away kept or improved the lap offline; the smoothed line is kept
+  -- unless it is slower by more than POLISH_TOL.
+  local keep, tmp = {}, {}
+  local function polish(tol)
+    if (M.POLISH or 0) <= 0 then return end
+    for j = 1, N do keep[j] = n[j] end
+    for _ = 1, M.POLISH do
+      for j = 1, N do tmp[j] = (n[idx(j - 1)] + 2 * n[j] + n[idx(j + 1)]) / 4 end
+      for j = 1, N do n[j] = clampN(j, tmp[j]) end
+    end
+    local t = full()
+    if t <= best + tol then
+      best = t
+    else
+      for j = 1, N do n[j] = keep[j] end
+      best = full()
+    end
+  end
+
   local steps, sweeps = o.steps or M.STEPS, o.sweeps or M.SWEEPS
   local total, done = #steps * sweeps * NC, 0
   local useSpline = NC >= 5
@@ -342,8 +366,11 @@ function M.run(inp, mode, n0, report, o)
         report(done / total, 'fastest line')
       end
       best = full()    -- resync the whole lap after every sweep
+      polish(M.POLISH_TOL)
     end
   end
+
+  polish(M.POLISH_END_TOL)    -- the last sweep's small nudges leave kinks of their own
 
   return n, lapStart, best, NC
 end

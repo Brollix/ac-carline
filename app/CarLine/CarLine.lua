@@ -1895,10 +1895,11 @@ local OPT_BUDGET = 0.004       -- main-thread fallback (no background workers): 
 local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.wetCur and PAL.wetCur[2]) or '') .. '.txt' end
 
 -- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
--- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking):
+-- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking;
+-- 7: polish pass against zig-zags):
 -- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
 -- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
-local LINE_VERSION = 6
+local LINE_VERSION = 7
 
 local function saveLine(n, stage)
   local t = {}
