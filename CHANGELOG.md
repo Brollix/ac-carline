@@ -4,6 +4,14 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
+## Unreleased
+
+| Area | Change |
+|---|---|
+| Car model | Cars whose data the game can't hand to apps (some protected `data.acd`, #2) get a generic model instead of none: cautious at first, then raised per speed to what the car is seen doing (up to x2.2). The Tuning section shows "Car data protected: learning from your driving". Not yet tested with a real protected car. |
+
+---
+
 ## 0.8.0: the app in modules, a wet line that keeps a measured distance from the edges, and no zig-zags on bumpy tracks
 
 *Includes everything in 0.7.2 and 0.7.3 below (the same work, in the module layout).*

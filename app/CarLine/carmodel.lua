@@ -129,14 +129,19 @@ function M.build(src, opts)
   local tyres = src.ini('tyres.ini')
   local car = src.ini('car.ini')
   local susp = src.ini('suspensions.ini')
-  if not tyres or not car then return nil, 'car data not readable' end
-  local aero = src.ini('aero.ini')
+  -- Cars whose data.acd the game can't hand to apps (some protected mods): instead of failing, build a generic
+  -- model from the defaults below (no aero, tyre friction 1.2, generic geometry and brakes). It is on the cautious
+  -- side, and the calibration in the app raises it, per speed, to what the car is seen doing (info.generic lets it
+  -- go further than for a car with data).
+  local generic = not tyres or not car
+  if generic then tyres, car, susp = nil, nil, nil end
+  local aero = not generic and src.ini('aero.ini') or nil
   local brakes = src.ini('brakes.ini')
   local elec = src.ini('electronics.ini')
   local drive = src.ini('drivetrain.ini')
   local engine = src.ini('engine.ini')
 
-  local m = { info = {} }
+  local m = { info = { generic = generic } }
   local info = m.info
 
   -- mass
@@ -149,8 +154,9 @@ function M.build(src, opts)
   local compound = opts.compound
   if compound == nil then compound = math.floor(num(tyres, 'COMPOUND_DEFAULT', 'INDEX', 0)) end
   local suffix = compound > 0 and ('_' .. compound) or ''
-  if not hasSection(tyres, 'FRONT' .. suffix) and tyres.sections then suffix = '' end
+  if not hasSection(tyres, 'FRONT' .. suffix) and tyres and tyres.sections then suffix = '' end
   local tf, tr = tyreAxle(tyres, 'FRONT' .. suffix), tyreAxle(tyres, 'REAR' .. suffix)
+  if generic then tf.name, tr.name = 'generic', 'generic' end
   info.compound = tf.name
   -- road grip, less the water on the road: a rain/wet/inter compound keeps most of its grip, slicks lose it
   local nm = (tf.name or ''):lower()
@@ -245,7 +251,8 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
   local rho = opts.airDensity or 1.225
 
   -- brakes
-  local brakeT = num(brakes, 'DATA', 'MAX_TORQUE', 1500)
+  -- generic model: brakes strong enough that the tyres decide (the calibration learns the rest)
+  local brakeT = num(brakes, 'DATA', 'MAX_TORQUE', generic and 3000 or 1500)
   local bias = clamp(opts.brakeBias or num(brakes, 'DATA', 'FRONT_SHARE', 0.6), 0.3, 0.9)
   local capF = 2 * brakeT * bias / tf.radius          -- torque is per wheel
   local capR = 2 * brakeT * (1 - bias) / tr.radius

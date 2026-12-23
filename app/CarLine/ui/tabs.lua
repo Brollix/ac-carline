@@ -232,6 +232,10 @@ end
 
 local function tuning()
   if St.model then
+    if St.model.info.generic then
+      ui.textColored('Car data protected: learning from your driving', C.orange)
+      hint('Starts cautious and raises grip and braking as you push.')
+    end
     slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')
     slider('brakeMult', 'Braking', 0.70, 1.30, 'x%.2f', 'profile')
   else

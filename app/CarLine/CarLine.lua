@@ -419,6 +419,8 @@ do
 
 local modelKey = nil
 local CAL_MAX = 1.30                 -- calibration never raises the model more than this
+local CAL_MAX_GENERIC = 2.20         -- ... or this for a car whose data couldn't be read (generic model, see carmodel.lua)
+local function calMax() return (St.model and St.model.info.generic) and CAL_MAX_GENERIC or CAL_MAX end
 local SEEN_LAT, SEEN_BRK = {}, {}    -- highest sustained g reached per 10 km/h (m/s^2), this session
 local latF, brkF = 0, 0              -- filtered lateral g and braking deceleration
 
@@ -519,6 +521,7 @@ function rebuildModel(car, force)
   if ok and m then
     St.model, modelErr = m, nil
     local i = m.info
+    if i.generic then Log.write('warn', 'car data of ' .. St.carId .. ' not readable (protected data.acd?): generic model, learning from driving') end
     Log.write('info', string.format('car model %s: %s, %.0f kg, mu %.2f/%.2f, ClA %.2f, CdA %.2f, ABS %s, top %.0f km/h, grip used %.3f (wet tyre %s), aquaplaning from %.0f km/h, wet top speed %s (inputs %s)',
       St.carId, tostring(i.compound), i.mass, i.muF, i.muR, i.claF + i.claR, i.cda, tostring(i.abs), m.vTop * 3.6,
       i.gripUsed or 0, tostring(i.wetTyre), (i.vHydro or 0) * 3.6,
@@ -549,7 +552,7 @@ function loadCalibration()
   local text = readFile(calPath())
   if text and text:sub(1, 2) == 'v2' then
     for kind, b, r in text:gmatch('([LB]);(%d+);([%d%.]+)') do
-      local ratio = math.min(CAL_MAX, math.max(1, tonumber(r) or 1))
+      local ratio = math.min(CAL_MAX_GENERIC, math.max(1, tonumber(r) or 1))
       if kind == 'L' then CAL.latB[tonumber(b)] = ratio else CAL.brakeB[tonumber(b)] = ratio end
     end
   end
@@ -583,8 +586,8 @@ function trackCalibration(car, dt)
   local brk = field(car, 'brake') or 0
   brkF = brkF + ((brk > 0.5 and math.max(0, -St.accSmooth) or 0) - brkF) * k
   local b = math.floor(St.v * 3.6 / 10)
-  if latF > (SEEN_LAT[b] or 0) and latF < St.model.lat(St.v) * CAL_MAX then SEEN_LAT[b] = latF end
-  if brkF > (SEEN_BRK[b] or 0) and brkF < St.model.brake(St.v) * CAL_MAX then SEEN_BRK[b] = brkF end
+  if latF > (SEEN_LAT[b] or 0) and latF < St.model.lat(St.v) * calMax() then SEEN_LAT[b] = latF end
+  if brkF > (SEEN_BRK[b] or 0) and brkF < St.model.brake(St.v) * calMax() then SEEN_BRK[b] = brkF end
 end
 
 -- Per speed bucket: what the car was seen doing against what the model says there. Only buckets where it did more.
@@ -593,7 +596,7 @@ local function raiseBuckets(seen, fn, into)
   for b, a in pairs(seen) do
     local m = fn((b + 0.5) * 10 / 3.6)
     if m > 1 then
-      local r = math.min(CAL_MAX, a / m)
+      local r = math.min(calMax(), a / m)
       if r > (into[b] or 1) + 0.01 then into[b], changed = r, true end
       top = math.max(top, into[b] or 1)
     end
