@@ -4,13 +4,15 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 ---
 
-## Unreleased (0.8.0): the app in modules, and a wet line that keeps a measured distance from the edges
+## 0.8.0: the app in modules, a wet line that keeps a measured distance from the edges, and no zig-zags on bumpy tracks
 
 *Includes everything in 0.7.2 and 0.7.3 below (the same work, in the module layout).*
 
 | Area | Change |
 |---|---|
 | **Wet line** | Measured on the road: with water, the tyres slip 2 to 3 times more within about 0.75 m of the track edge, and the same lap in the dry shows nothing of the sort. The line now keeps a distance between the tyres and the edge that goes from the dry one (0.2 m) to the new **Wet: distance from the edges** (0.9 m by default, in Car tuning) with the road fully wet, following the water level. It replaces **Wet: room from the edges**, which added up to 1 m on top and left the line farther away than needed. The wet lines saved before are not used and are computed again |
+| **No more zig-zags** | On some tracks (Lausitzring, reported in issue #3) the fastest line came out with small kinks, 5 to 10 cm every 2 m, drawn as a zig-zag. The optimizer's smallest moves were shorter than what the lap model can see, so nothing ever took them out. After each optimizer pass the line now gets a light smoothing, kept only if the lap is not slower: on Lausitzring the kinks over 5 cm went from 43 to 3, and in the offline tests every lap got slightly faster. Saved lines are computed again |
+| **Credits and contributing** | CarLine started from Domino Line (MIT), and the README, the license file and the About tab now say so. About also links the GitHub page, for the newest version, issues and contributions |
 | **Settings hint** | The compact **CarLine HUD** window now says, in one small line, that the settings are in the **CarLine** window of the apps bar. It goes away for good the first time that window is opened |
 | **Diagnostics** | A wet edge test (switch in the closed **Diagnostics** section, off by default) writes how much the tyres slip by distance to the edge and by lateral g to `wetedge_c<distance>_<time>.log`, to repeat the measurement with another car or track |
 | **Under the hood** | The app is no longer one 2,900-line file: the log, the saved options and the shared state, and the window, are modules (`cl_log.lua`, `cl_cfg.lua`, `cl_state.lua`, `ui\core.lua`, `ui\tabs.lua`). Nothing changes in what it does; the window modules live in the new `ui` folder, which the zip and `install.bat` copy |

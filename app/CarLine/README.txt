@@ -1,4 +1,4 @@
-CARLINE v0.7.3 - A racing line for Assetto Corsa that knows your car
+CARLINE v0.8.0 - A racing line for Assetto Corsa that knows your car
 ====================================================================
 
 CarLine draws the fastest line on the track and tells you when to brake,
