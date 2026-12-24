@@ -260,6 +260,11 @@ local function cornerSpeedT(k, mult, add)
   return lo
 end
 
+-- Inside a sliced recompute (PAL.startSlice), gives the frame back every `every` points; otherwise does nothing
+local function breathe(i, every)
+  if PAL.slicing and i % every == 0 then coroutine.yield() end
+end
+
 local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
   gs = gs or 1
   buildTables()
@@ -291,6 +296,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
     local vmax = cornerSpeedT(kk[i] - lat0 * m / G * (KV[i] or 0), m, bank[i])
     vt[i] = vmax
     vp[i] = vmax
+    breathe(i, 80)
   end
   for _ = 1, 2 do
     for i = St.N, 1, -1 do
@@ -299,6 +305,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
       local a = math.max(0.1, tyre * PAL.circle(kk[i], nv, latAt(i, nv)) + G * (SN[i] or 0))
       local lim = math.sqrt(nv * nv + 2 * a * dd[i])
       if lim < vp[i] then vp[i] = lim end
+      breathe(i, 400)
     end
   end
   if withAccel then
@@ -309,6 +316,7 @@ local function profileInto(vt, vp, kk, dd, sf, sb, useGM, withAccel, gs)
         local a = lk(PT.acc, pv) * PAL.circle(kk[i], pv, latAt(i, pv)) - G * (SN[i] or 0)
         local lim = math.sqrt(math.max(0, pv * pv + 2 * a * dd[i]))
         if lim < vp[j] then vp[j] = lim end
+        breathe(i, 400)
       end
     end
   end
@@ -320,10 +328,26 @@ local function lapTimeOf(vp, dd)
   return t
 end
 
+-- What each corner's speed in a profile was computed from: the learning compares a pass with that, not with the learned
+-- values or the car model of the moment, which may be newer than the line shown (PAL.need).
+local function shownFrom(c, vt)
+  local v = vt[c.m] or 0
+  return { v = v, lat = lk(PT.lat, v), brk = lk(PT.brk, v), gm = GM[c.m] or 1, bm = c.bmult or 1 }
+end
+
+-- Grip multiplier corner c needs, with the car model as it is now, for its speed to be v
+function PAL.need(c, v)
+  local s = c.shown
+  if not s or s.v < 1 then return c.mult end
+  return s.gm * (v * v) / (s.v * s.v) * s.lat / math.max(0.1, latAcc(v))
+end
+
 -- Drawn line (with learning) + AI line at the limit (for the virtual time)
 local function computeProfile()
+  PAL.slice = nil        -- a sliced recompute in progress is for an older state (and shares tables with this one)
   local t0 = os.clock()
   profileInto(VT, VP, K, D, S.safety, S.brakeSafety, true)
+  for _, c in ipairs(St.CORN) do c.shown = shownFrom(c, VT) end
   profileInto(VTA, VPA, KA, DA, 1.0, 1.0, true, true)
   local ms = (os.clock() - t0) * 1000
   if ms > 15 and os.clock() - (PAL.slowAt or -99) > 30 then
@@ -346,10 +370,10 @@ local function profileBase()
   profileInto(VTB, VPB, KA, DA, S.safety, S.brakeSafety, false)
 end
 
--- While driving the speed profile is not recomputed: what a pass teaches, a lift corner, the lap confirmed, a new
--- best lap and any change of the car model (tyre temperature, fuel, air, calibration) wait until the car is stopped,
--- in the pits or paused, and are applied then in one go. Recomputing during the lap took 30-60 ms in a frame, in the
--- middle of corners (CSP logged hundreds of slow frames in a session, one ended in a crash).
+-- What a pass teaches, a lift corner, the lap confirmed, a new best lap and any change of the car model (tyre
+-- temperature, fuel, air, calibration) ask for a new speed profile here. Computing it in one frame took 30-60 ms, in the
+-- middle of corners (CSP logged hundreds of slow frames in a session, one ended in a crash), so while driving it is
+-- computed a slice per frame (PAL.startSlice) and shown between corners; stopped, in the pits or paused, in one go.
 function PAL.later(full)
   PAL.laterAt = PAL.laterAt or os.clock()
   if full then PAL.laterFull = true end
@@ -360,6 +384,67 @@ local function recomputeAll()
   PAL.uncertDirty = true
   computeProfile()
   profileBase()
+end
+
+-- Speed profile a slice per frame, into tables of its own: the line keeps the old speeds until PAL.showSlice copies
+-- them, in one go. full: the car model changed too, so the untrained line needs its profile again.
+PAL.SLICE_GAP = 5      -- s between recomputes while driving
+function PAL.startSlice(full)
+  local b = PAL.sliceBuf or { vt = {}, vp = {}, at = {}, ap = {}, bt = {}, bp = {} }
+  PAL.sliceBuf = b
+  PAL.sliceT = os.clock()
+  PAL.slice = { full = full, co = coroutine.create(function()
+    local bms = {}      -- the braking factors as they are now: a pass may teach new ones before this is shown
+    for i, c in ipairs(St.CORN) do bms[i] = c.bmult or 1 end
+    profileInto(b.vt, b.vp, K, D, S.safety, S.brakeSafety, true)
+    for i, c in ipairs(St.CORN) do
+      c.shownNext = shownFrom(c, b.vt)
+      c.shownNext.bm = bms[i]
+    end
+    profileInto(b.at, b.ap, KA, DA, 1.0, 1.0, true, true)
+    if full then profileInto(b.bt, b.bp, KA, DA, S.safety, S.brakeSafety, false) end
+  end) }
+end
+
+-- One step of it. True when it is ready to be shown.
+function PAL.stepSlice()
+  local s = PAL.slice
+  if not s then return false end
+  if s.ready then return true end
+  PAL.slicing = true
+  local ok, err = coroutine.resume(s.co)
+  PAL.slicing = false
+  if not ok then
+    PAL.slice = nil
+    Log.write('error', 'sliced speed profile: ' .. tostring(err))
+    return false
+  end
+  s.ready = coroutine.status(s.co) == 'dead'
+  return s.ready
+end
+
+-- Shows it, and says which corners changed most
+function PAL.showSlice()
+  local s, b = PAL.slice, PAL.sliceBuf
+  PAL.slice = nil
+  local ch = {}
+  for _, c in ipairs(St.CORN) do
+    local d = (b.vt[c.m] - VT[c.m]) * 3.6
+    c.shown = c.shownNext or c.shown
+    if math.abs(d) >= 1 then ch[#ch + 1] = { id = c.id, d = d } end
+  end
+  for i = 1, St.N do
+    VT[i], VP[i], VTA[i], VPA[i] = b.vt[i], b.vp[i], b.at[i], b.ap[i]
+    if s.full then VTB[i], VPB[i] = b.bt[i], b.bp[i] end
+  end
+  if s.full then PAL.uncertDirty = true end     -- the lap estimate waits until the car is stopped
+  if #ch == 0 then return end
+  table.sort(ch, function(x, y) return math.abs(x.d) > math.abs(y.d) end)
+  local t = {}
+  for i = 1, math.min(3, #ch) do t[i] = string.format('C%d %+.0f km/h', ch[i].id, ch[i].d) end
+  local text = 'Line updated: ' .. table.concat(t, ', ') .. (#ch > 3 and string.format(' (+%d more)', #ch - 3) or '')
+  setMsg(text)
+  Log.write('info', text)
 end
 
 ---------------------------------------------------------------------------
@@ -607,9 +692,23 @@ end
 -- Raises the model, at the speeds where the car did more than it predicts. Returns true if it changed.
 function applyCalibration()
   if not St.model then return false end
+  local lat0, brk0 = {}, {}
+  -- compared at the speed the corner has been taken at, which may still be above the one drawn
+  local function at(c) return math.max(VT[c.m] or 0, c.bestV or 0, c.pend and c.pend.pass.minV < 1e8 and c.pend.pass.minV or 0) end
+  for i, c in ipairs(St.CORN) do lat0[i], brk0[i] = latAcc(at(c)), brakeAcc(at(c)) end
   local cl, tl = raiseBuckets(SEEN_LAT, St.model.lat, CAL.latB)
   local cb, tb = raiseBuckets(SEEN_BRK, St.model.brake, CAL.brakeB)
   if not (cl or cb) then return false end
+  -- What the model now gives was partly learned by the corners already, from the same g-forces: take it out of
+  -- them, or the same pass counts twice and the line ends up faster than anything the car has done.
+  for i, c in ipairs(St.CORN) do
+    local v = at(c)
+    local ql, qb = lat0[i] / math.max(0.1, latAcc(v)), brk0[i] / math.max(0.1, brakeAcc(v))
+    local function less(x, q) return x > 1 and math.max(1, x * q) or x end
+    c.mult, c.bmult = less(c.mult, ql), less(c.bmult or 1, qb)
+    local pd = c.pend
+    if pd then pd.m0, pd.m1, pd.b0, pd.b1 = less(pd.m0, ql), less(pd.m1, ql), less(pd.b0, qb), less(pd.b1, qb) end
+  end
   saveCalibration()
   setMsg(string.format('Car is stronger than its data at some speeds: grip up to x%.2f, braking up to x%.2f', tl, tb))
   return true
@@ -1004,14 +1103,15 @@ function LRN.settle(c)
   if pd.w >= 1 then c.pend = nil end
 end
 
-function LRN.gain(r) return math.max(r * r * 1.01 - 1, 0.005) end
+-- Corner multiplier after carrying v through it (1% over what that takes), from the one it had
+function LRN.raised(c, m0, v) return math.max(m0, math.min(1.50, PAL.need(c, v) * 1.01)) end
 
 -- Starts (or restarts) the provisional update of corner c from what pass p has shown. True if it changed.
 function LRN.provisional(c, p)
   local t0, m0, b0 = VT[c.m], c.mult, c.bmult or 1
   local m1, b1 = m0, b0
   local r = p.minV / t0
-  if r >= 1.0 then m1 = math.min(1.50, m0 * (1 + LRN.gain(r))) end
+  if r >= 1.0 then m1 = LRN.raised(c, m0, p.minV) end
   local q = 1
   for k = -c.zsOff, -1 do
     local vk = p.vrec[k]
@@ -1024,7 +1124,10 @@ function LRN.provisional(c, p)
       end
     end
   end
-  if q > 1.02 then b1 = math.min(1.5, b0 * q) end
+  if q > 1.02 then
+    local s = c.shown
+    b1 = math.max(b0, math.min(1.5, s and s.bm * q * s.brk / math.max(0.1, brakeAcc(s.v)) or b0 * q))
+  end
   if m1 == m0 and b1 == b0 then return false end
   c.pend = { m0 = m0, b0 = b0, m1 = m1, b1 = b1, t0 = t0, w = LRN.W_APEX, pass = p }
   LRN.settle(c)
@@ -1134,7 +1237,7 @@ local function evaluatePass(p)
     if pd and pd.pass == p then
       -- already provisional since the apex: refresh the corner speed with the final minimum of the zone
       local r = p.minV / pd.t0
-      pd.m1 = r >= 1.0 and math.min(1.50, pd.m0 * (1 + LRN.gain(r))) or pd.m0
+      pd.m1 = r >= 1.0 and LRN.raised(c, pd.m0, p.minV) or pd.m0
       LRN.settle(c)
       c.last = 'faster'
       done = true
@@ -1364,7 +1467,7 @@ local function trackLearning(car)
         local adv = #LRN.splits() == 0 and LRN.advance(St.pass.c)   -- no sectors: the next apexes are the checkpoints
         if changed or adv then
           PAL.later()
-          if changed then setMsg(string.format('C%d: line updated (provisional)', St.pass.c.id)) end
+          if changed then setMsg(string.format('C%d: faster than the line, learning it', St.pass.c.id)) end
         end
       end
     end
@@ -1903,21 +2006,29 @@ local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.we
 
 -- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
 -- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking;
--- 7: polish pass against zig-zags):
+-- 7: polish pass against zig-zags; 8: a wavy line costs time, by the Smoothing slider):
 -- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
 -- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
-local LINE_VERSION = 7
+local LINE_VERSION = 8
+
+-- Smoothing slider (0..1): what lineopt gets. The cost of a wavy line (M.SMOOTH there: 1, 32 at the middle, 1000) and how
+-- far apart the control points are (tol 0.1, 0.2, 0.4 m; at least 10, 15, 20 m).
+function PAL.smoothing()
+  local x = math.max(0, math.min(1, S.smooth or 0.5))
+  return 10 ^ (3 * x), 0.1 * 4 ^ x, 10 + 10 * x
+end
+local function smoothKey() return math.floor(math.max(0, math.min(1, S.smooth or 0.5)) * 100 + 0.5) end
 
 local function saveLine(n, stage)
   local t = {}
   for i = 1, St.N do t[i] = string.format('%.2f', n[i]) end
-  writeFile(linePath(), 'N;' .. St.N .. ';' .. stage .. ';v' .. LINE_VERSION .. '\n' .. table.concat(t, ','))
+  writeFile(linePath(), 'N;' .. St.N .. ';' .. stage .. ';v' .. LINE_VERSION .. ';s' .. (opt.smoothKey or smoothKey()) .. '\n' .. table.concat(t, ','))
 end
 
 local function loadLine()
   local text = readFile(linePath())
   if not text then return nil end
-  local head, stage, ver, body = text:match('^N;(%d+);?(%a*);?v?(%d*)%s*\n(.*)$')
+  local head, stage, ver, sm, body = text:match('^N;(%d+);?(%a*);?v?(%d*);?s?(%d*)%s*\n(.*)$')
   if tonumber(head) ~= St.N then return nil end
   local n = {}
   for num in body:gmatch('[^,%s]+') do n[#n + 1] = tonumber(num) or 0 end
@@ -1928,6 +2039,8 @@ local function loadLine()
   end
   stage = stage ~= '' and stage or 'refined'
   if (tonumber(ver) or 1) < LINE_VERSION then return nil end
+  if tonumber(sm) ~= smoothKey() then return nil end      -- made with another Smoothing
+  opt.smoothKey = smoothKey()
   return n, stage
 end
 PAL.loadLine = loadLine      -- PAL.rewet is outside this block and needs it
@@ -1945,8 +2058,10 @@ local function optimizerInput(start)
   local kv, sn, xs = {}, {}, {}
   if not PAL.KV then PAL.verticalShape() end
   for i = 1, St.N do kv[i], sn[i], xs[i] = PAL.KV[i], PAL.SN[i], PAL.XS[i] end
+  local smooth, tol, lmin = PAL.smoothing()
   return { N = St.N, step = STEP, px = px, pz = pz, sx = sx, sz = sz, lo = lo, hi = hi, kv = kv, sn = sn, xs = xs,
-    lat = lat, brk = brk, acc = acc, tableStep = 1, vcap = VCAP, start = start }
+    lat = lat, brk = brk, acc = acc, tableStep = 1, vcap = VCAP, start = start,
+    smooth = smooth, tol = tol, lmin = lmin }
 end
 
 local function useLine(n, stage)
@@ -2038,6 +2153,7 @@ function startOptimizer(fromScratch)
     return
   end
   if fromScratch or not opt.line then
+    opt.smoothKey = smoothKey()
     local t0 = os.clock()
     local n, lapAI, lapSmooth = LineOpt.run(optimizerInput(nil), 'smooth')
     opt.smoothMs = (os.clock() - t0) * 1000
@@ -2048,8 +2164,14 @@ function startOptimizer(fromScratch)
   startRefine(opt.line)
 end
 
--- Called every frame (main-thread fallback only; the worker calls back by itself)
+-- Called every frame. The Smoothing slider moved: the line is tuned again once it has been still for a second and a half
+-- (the car stopped or not: only the first, quick stage runs here). Then the main-thread fallback of the tuning.
 function stepOptimizer()
+  local key = smoothKey()
+  if key ~= PAL.smoothSeen then PAL.smoothSeen, PAL.smoothAt = key, os.clock() end
+  if S.optimal and opt.line and opt.smoothKey and key ~= opt.smoothKey and os.clock() - PAL.smoothAt > 1.5 then
+    startOptimizer(true)
+  end
   if not opt.co then return end
   local ok, res = coroutine.resume(opt.co)
   if not ok then
@@ -2195,6 +2317,12 @@ local function update(dt)
     if ok then St.ready = true else St.err = Log.lastError or 'could not load the track' end
   end
   if not St.ready then return end
+  -- a replay moves the car too: nothing may be learned from it
+  PAL.replay = field(ac.getSim(), 'isReplayActive') == true
+  if PAL.replay then
+    St.pass, PAL.watch, St.brakeIn, vPrevAcc, prevCi = nil, nil, nil, nil, nil
+    if S.hideReplay then return end
+  end
 
   -- conditions sample into carline.log every 5 s (only when something changed), to see what the game reports
   local nowC = os.clock()
@@ -2221,7 +2349,7 @@ local function update(dt)
   St.ci = idx(math.floor(sp * St.N) + 1)
   St.v = (car.speedKmh or 0) / 3.6
 
-  Log.guard('car data', function()
+  if not PAL.replay then Log.guard('car data', function()
     -- learn the car's real acceleration at full throttle
     local gas, brk = field(car, 'gas') or 0, field(car, 'brake') or 0
     if vPrevAcc and St.frameDt > 0.001 then
@@ -2262,8 +2390,15 @@ local function update(dt)
         PAL.laterAt, PAL.laterFull = nil, nil
         applyGM()
         if full then recomputeAll() else computeProfile() end
+      elseif not PAL.slice and os.clock() - (PAL.sliceT or -99) > PAL.SLICE_GAP then
+        local full = PAL.laterFull
+        PAL.laterAt, PAL.laterFull = nil, nil
+        applyGM()
+        PAL.startSlice(full)
       end
     end
+    -- between corners and off the brakes: the speeds never change under a braking driver
+    if PAL.stepSlice() and not St.pass and (field(car, 'brake') or 0) < 0.05 then PAL.showSlice() end
     -- your best lap (from the game)
     local bl = field(car, 'bestLapTimeMs')
     if type(bl) == 'number' and bl > 10000 and (St.bestLapMs <= 0 or bl < St.bestLapMs) then
@@ -2271,8 +2406,8 @@ local function update(dt)
       PAL.later()
       saveLearning()
     end
-  end)
-  if not Log.guard('learning', trackLearning, car) then St.pass = nil end
+  end) end
+  if not PAL.replay and not Log.guard('learning', trackLearning, car) then St.pass = nil end
   if not Log.guard('line tuning', stepOptimizer) then opt.co, opt.running, opt.status = nil, false, 'error (see log)' end
 
   local dist = 0
@@ -2676,7 +2811,7 @@ local function drawLine3D()
 end
 
 function draw3D()
-  if not St.ready or not S.show then return end
+  if not St.ready or not S.show or (PAL.replay and S.hideReplay) then return end
   Log.guard('draw3D', drawLine3D)
 end
 

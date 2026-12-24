@@ -324,6 +324,7 @@ return {
   section = section,
   slider = slider,
   toggle = toggle,
+  tip = tip,
   guide = guide,
   drawBrakeBar = drawBrakeBar,
   hud = hud,

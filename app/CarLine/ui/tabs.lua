@@ -10,6 +10,7 @@ local field, setMsg = St.field, St.setMsg
 -- functions that still live in CarLine.lua, registered by it before this module loads (St.hooks)
 local applyLines, buildPalette, computeProfile, applyGM, saveLearning, resetCorners, finishTrack, startOptimizer = St.hooks.applyLines, St.hooks.buildPalette, St.hooks.computeProfile, St.hooks.applyGM, St.hooks.saveLearning, St.hooks.resetCorners, St.hooks.finishTrack, St.hooks.startOptimizer
 local Core = require('ui/core')
+local recomputeAll, tip = St.hooks.recomputeAll, Core.tip
 local offY, availW, header, hint, section, slider, toggle, guide, drawBrakeBar, hud, drawMap, cornersTable = Core.offY, Core.availW, Core.header, Core.hint, Core.section, Core.slider, Core.toggle, Core.guide, Core.drawBrakeBar, Core.hud, Core.drawMap, Core.cornersTable
 local STYLE_NAMES = { 'Blocks', 'Arrows', 'Line', 'Chevrons' }
 
@@ -35,67 +36,61 @@ local function choiceButton(label, selected, w)
   return clicked
 end
 
-local function tabDrive()
-  section('What am I looking at?', false, guide)
-  header('Line')
-  toggle('show', 'Show line')
-  ui.sameLine()
-  hint('  Ctrl+Shift+D')
-  offY(4)
-  ui.text('Style')
-  local bw = math.floor((availW() - 8 * (#STYLE_NAMES - 1)) / #STYLE_NAMES)
-  for i = 1, #STYLE_NAMES do
+-- How close to the limit the line asks you to drive: both margins at once. The separate ones are in Setup > Car.
+local PACE = { { 'Cautious', 0.90, 0.88 }, { 'Normal', 0.95, 0.95 }, { 'Aggressive', 1.00, 1.00 } }
+local function pace()
+  ui.text('Braking and corner speed')
+  local bw = math.floor((availW() - 8 * (#PACE - 1)) / #PACE)
+  local custom = true
+  for i, p in ipairs(PACE) do
     if i > 1 then ui.sameLine() end
-    if choiceButton(STYLE_NAMES[i], math.floor(S.style + 0.5) == i, bw) then S.style = i end
-  end
-  if math.floor(S.style + 0.5) ~= 3 then
-    offY(4)
-    toggle('domino', '3D domino (red blocks stand up)')
-  end
-  -- the settings of the style you picked, right under the choice
-  do
-    local style = math.floor(S.style + 0.5)
-    offY(4)
-    local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
-    local lo, hi = 0.10, 2.00
-    if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
-    slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
-    if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
-    if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
-    if style == 4 then
-      slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
-      slider('gap', 'Spacing', 2, 12, '%.0f m')
-    end
-    slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
-  end
-  toggle('brakeMark', 'Brake point marker', 'A circle where you should brake. It fades as less braking is needed: ease off the brake with it.')
-  toggle('hideGameLine', "Turn off the game's ideal line")
-  if S.hideGameLine and PAL.idealOn then hint("Game's ideal line is on: press I") end
-  toggle('soloOnly', 'Learn speed only when alone on track')
-  if S.soloOnly and (PAL.trafficN or 0) > 0 then hint('Other cars on track: not learning speed right now') end
-  offY(4)
-  if ui.checkbox('Fastest line for this car', S.optimal) then
-    S.optimal = not S.optimal
-    if S.optimal then
-      if opt.line then finishTrack(opt.line) elseif not opt.running then startOptimizer() end
-    else
-      finishTrack(nil)
+    local on = math.abs(S.safety - p[2]) < 0.004 and math.abs(S.brakeSafety - p[3]) < 0.004
+    if on then custom = false end
+    if choiceButton(p[1] .. '##pace', on, bw) and not on then
+      S.safety, S.brakeSafety = p[2], p[3]
+      recomputeAll()
     end
   end
+  if custom then hint(string.format('Custom: corners %.0f%%, braking %.0f%% of the limit', S.safety * 100, S.brakeSafety * 100)) end
+end
+
+-- State of the line, in one row
+local function lineStatus()
   if not S.optimal then
-    hint('AI line')
+    hint("The track's AI line")
   elseif not opt.line then
     ui.textColored('Not available: ' .. tostring(opt.status), C.orange)
   elseif opt.running then
     ui.textColored(string.format('Tuning for this car: %.0f%%', opt.progress * 100), C.info)
   else
-    local gain = (opt.lapAI > 0 and opt.lapOpt > 0) and string.format('  (%.2f s faster than AI)', opt.lapAI - opt.lapOpt) or ''
-    ui.textColored('Ready' .. gain, C.green)
-    if opt.hasSides then
-      ui.sameLine()
-      if ui.button('Recompute') then startOptimizer(true) end
-    end
+    local gain = (opt.lapAI > 0 and opt.lapOpt > 0) and string.format(': %.2f s faster than the AI line', opt.lapAI - opt.lapOpt) or ''
+    ui.textColored('Line ready' .. gain, C.green)
   end
+end
+
+-- First tab: only what a driver changes while driving
+local function tabDrive()
+  offY(4)
+  toggle('show', 'Show line')
+  ui.sameLine()
+  hint('  Ctrl+Shift+D')
+  toggle('brakeMark', 'Brake point marker', 'A circle where you should brake. It fades as less braking is needed: ease off the brake with it.')
+  offY(6)
+  pace()
+  offY(6)
+  if S.optimal and opt.hasSides then
+    ui.text('Line smoothness')
+    slider('smooth', 'Smoothing', 0, 1, '%.2f', nil, 'Low: the fastest line, with more small changes. High: a cleaner, rounder line, a little slower. The line is tuned again shortly after you let go.')
+  end
+  lineStatus()
+  if St.model and St.model.info.generic then
+    ui.textColored('Car data protected: learning from your driving', C.orange)
+    hint('Starts cautious and gets faster as you push.')
+  end
+  if S.hideGameLine and PAL.idealOn then ui.textColored("The game's own ideal line is on: press I", C.orange) end
+  if S.soloOnly and (PAL.trafficN or 0) > 0 then hint('Other cars on track: not learning speed right now') end
+  offY(6)
+  section('What do the colours mean?', false, guide)
 end
 
 local function fmtLap(t)
@@ -183,7 +178,12 @@ local function tabLaps()
 
   -- learning is automatic and always on: this is only to look at it
   offY(6)
-  section('What it learned', false, function()
+  local up = 0
+  for _, c in ipairs(St.CORN) do if (c.mult or 1) > 1.005 or (c.bmult or 1) > 1.005 then up = up + 1 end end
+  header('Learning')
+  ui.text(string.format('Faster than predicted in %d of %d corners', up, #St.CORN))
+  hint('Take a corner cleanly above the line and it moves up to your speed.')
+  section('Corner by corner', false, function()
     cornersTable()
     offY(6)
     if ui.button('Reset learning') then
@@ -231,11 +231,11 @@ local function colors()
 end
 
 local function tuning()
+  slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
+  slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
+  hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
+  offY(4)
   if St.model then
-    if St.model.info.generic then
-      ui.textColored('Car data protected: learning from your driving', C.orange)
-      hint('Starts cautious and raises grip and braking as you push.')
-    end
     slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')
     slider('brakeMult', 'Braking', 0.70, 1.30, 'x%.2f', 'profile')
   else
@@ -244,11 +244,11 @@ local function tuning()
     slider('brakeG', 'Braking', 0.8, 2.5, '%.2f g', 'profile')
     slider('aero', 'Downforce', 0.0, 2.0, '%.2fx', 'profile')
   end
-  slider('wetLoss', 'Wet grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
-  slider('wetClear', 'Wet: distance from the edges', 0.0, 3.0, '%.1f m')
-  slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
-  slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
-  hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
+end
+
+local function wet()
+  slider('wetLoss', 'Grip loss (slicks)', 0.0, 1.2, '%.2f', 'profile')
+  slider('wetClear', 'Distance from the edges', 0.0, 3.0, '%.1f m')
 end
 
 -- What the app is reading (sky, grip, water): for tuning night and wet weather
@@ -272,17 +272,39 @@ local function diagnostics()
 end
 
 local function tabLook()
+  offY(4)
+  ui.text('Style')
+  local bw = math.floor((availW() - 8 * (#STYLE_NAMES - 1)) / #STYLE_NAMES)
+  local style = math.floor(S.style + 0.5)
+  for i = 1, #STYLE_NAMES do
+    if i > 1 then ui.sameLine() end
+    if choiceButton(STYLE_NAMES[i], style == i, bw) then S.style = i end
+  end
+  if style ~= 3 then toggle('domino', '3D domino (red blocks stand up)') end
+  offY(4)
+  slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
+  slider('bright', 'Brightness', 0.3, 15.0, '%.1f', 'palette')
+
   section('Colours', true, colors)
 
-  section('Brightness', true, function()
-    slider('bright', 'Day', 0.3, 15.0, '%.1f', 'palette')
-    slider('nightBright', 'Night', 0.3, 15.0, '%.1f', 'palette')
-    toggle('nightPreview', 'Preview night')
+  section('Shape and size', false, function()
+    local wk = ({ 'blkW', 'arrW', 'lineW', 'chvW' })[style]
+    local lo, hi = 0.10, 2.00
+    if style == 3 then lo, hi = 0.05, 1.50 elseif style == 4 then lo, hi = 0.20, 3.00 end
+    slider(wk, 'Width', lo, hi, '%.2f m', style ~= 3 and 'shapes' or nil)
+    if style == 3 then slider('waveH', 'Wave height (red part)', 0.0, 1.5, '%.2f m') end
+    if style == 2 then slider('arrArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes') end
+    if style == 4 then
+      slider('chvArm', 'Thickness', 0.05, 0.60, '%.2f m', 'shapes')
+      slider('gap', 'Spacing', 2, 12, '%.0f m')
+    end
+    slider('height', 'Height', 0.00, 0.50, '%.2f m', 'geometry')
+    slider('warnShare', 'Ready zone (yellow)', 10, 150, '%.0f%%')
   end)
 
-  section('Line', true, function()
-    slider('ahead', 'Distance ahead', 100, 3000, '%.0f m')
-    slider('warnShare', 'Ready zone', 10, 150, '%.0f%%')
+  section('Night', false, function()
+    slider('nightBright', 'Brightness at night', 0.3, 15.0, '%.1f', 'palette')
+    toggle('nightPreview', 'Preview night')
   end)
 
   section('Brake marker', false, function()
@@ -330,10 +352,35 @@ local function tabAbout()
   hint('Newest version first, issues, and contributions: open an issue before a pull request.')
 end
 
+-- What is set once and forgotten, and what only matters when something looks wrong
+local function tabSetup()
+  offY(4)
+  toggle('hideReplay', 'Hide the line in replays')
+  toggle('hideGameLine', "Turn off the game's ideal line")
+  toggle('soloOnly', 'Learn speed only when alone on track')
+  if ui.checkbox('Fastest line for this car', S.optimal) then
+    S.optimal = not S.optimal
+    if S.optimal then
+      if opt.line then finishTrack(opt.line) elseif not opt.running then startOptimizer() end
+    else
+      finishTrack(nil)
+    end
+  end
+  tip("Off: the line the track's AI drives.")
+  if S.optimal and opt.line and opt.hasSides and not opt.running then
+    if ui.button('Recompute the line') then startOptimizer(true) end
+  end
+  offY(4)
+  section('Car: margins and grip', false, tuning)
+  section('Wet road', false, wet)
+  section('Diagnostics', false, diagnostics)
+end
+
 local TABS = {
-  { 'Drive', function() tabDrive() section('Car tuning', false, tuning) section('Diagnostics', false, diagnostics) end },
+  { 'Drive', tabDrive },
   { 'Look', tabLook },
   { 'Laps', tabLaps },
+  { 'Setup', tabSetup },
   { 'About', tabAbout },
 }
 

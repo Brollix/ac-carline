@@ -8,7 +8,13 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 
 | Area | Change |
 |---|---|
-| Car model | Cars whose data the game can't hand to apps (some protected `data.acd`, #2) get a generic model instead of none: cautious at first, then raised per speed to what the car is seen doing (up to x2.2). The Tuning section shows "Car data protected: learning from your driving". Not yet tested with a real protected car. |
+| Line | No more weaving in chicanes (fn_imola, Variante Alta): the tuning uses a handful of control points per corner instead of one every 3 m, and a wavy line costs time. Changes of curvature per lap on fn_imola: 285 to 31, for 0.24 s of model lap time. Saved lines are computed again |
+| Line | **Smoothing** slider (Drive tab): from the fastest line to the smoothest |
+| Learning | What you teach it shows up while you drive, between corners, with a message ("Line updated: C5 +4 km/h"). Before, it waited until the car was stopped, in the pits or paused |
+| Learning | A pass is no longer counted twice when the line on the road was older than what had been learned, or when the car model had risen from the same g-forces (a corner could end up faster than anything the car had done) |
+| Replay | The line is hidden in replays (Setup tab to change it), and nothing is learned from them |
+| Window | Reordered: Drive has only what you change while driving, with Cautious / Normal / Aggressive for braking and corner speed; the new Setup tab has the rest |
+| Car model | Cars whose data the game can't hand to apps (some protected `data.acd`, #2) get a generic model instead of none: cautious at first, then raised per speed to what the car is seen doing (up to x2.2). The Drive tab shows "Car data protected: learning from your driving". Not yet tested with a real protected car. |
 
 ---
 

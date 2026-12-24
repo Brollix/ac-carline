@@ -47,6 +47,8 @@ Cfg.S = ac.storage({
   markCount = 1,                     -- how many brake markers are drawn at once (the nearest ones)
   markShrink = true,                 -- it fades as the braking still needed gets smaller
   markPreview = false, markPrev = 20, -- show one on the line ahead of the car to set it up (distance in m)
+  smooth = 0.5,       -- how much the tuning avoids a wavy line (0 = fastest, 1 = smoothest; see PAL.smoothing)
+  hideReplay = true,  -- no line in replays (nothing is ever learned from a replay)
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
   probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)

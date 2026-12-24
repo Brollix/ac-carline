@@ -21,8 +21,11 @@ local M = {}
 -- Control point spacing. A straight chord of length L across a curve of radius R strays L^2 / (8R) from it,
 -- so the longest spacing that keeps the line within TOL of a smooth curve is L = sqrt(8 * TOL * R)
 -- = sqrt(8 * TOL / curvature). Dense in corners, sparse on straights.
-M.TOL = 0.05        -- m
-M.LMIN = 6          -- m
+-- A handful of points per corner is enough. With one every 3-6 m the fastest-line stage had room to weave: fn_imola, 285
+-- changes of curvature per lap (17 in the least-curvature line); with these values 35, for 0.26 s of lap time that was
+-- mostly not real (see SMOOTH). input.tol and input.lmin override them (the app's Smoothing slider).
+M.TOL = 0.2         -- m
+M.LMIN = 15         -- m
 M.LMAX = 80         -- m
 
 M.LEVELS = { 16, 8, 4, 2, 1 }           -- smoothing: every 16th point, then every 8th... then all
@@ -30,14 +33,16 @@ M.LEVEL_ITERS = { 120, 80, 40, 20, 10 } -- passes at each level (coarse ones are
 M.ITERS = 100                           -- o.iters scales LEVEL_ITERS (100 = as listed)
 M.STEPS = { 0.8, 0.4, 0.2, 0.1 }   -- sideways nudges tried in the fastest-line stage (m)
 M.SWEEPS = 2
--- A second, slower pass run in the background after the normal one (CarLine.lua: startRefine(line, true)): 3x finer control points,
--- more and smaller nudges, more sweeps. Measured with tools/ref/reference.py (BMW M4 GT3): the normal pass leaves
--- 0.4-0.8% of the lap (Spa 1.1 s, Laguna Seca, Imola and Miami about 0.45 s); this one gets nearly all of it back, in
--- about 6-10x the time.
-M.HEAVY = { tol = 0.015, lmin = 3, sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
+-- A second, slower pass run in the background after the normal one (CarLine.lua: startRefine(line, true)): the same
+-- control points, more and smaller nudges, more sweeps.
+M.HEAVY = { sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
 M.POLISH = 4        -- [1 2 1]/4 smoothing passes after every sweep of the fastest-line stage (0 = off)
 M.POLISH_TOL = 0.005 -- s: a smoothed line is kept unless it is slower than this (checked after every sweep)
 M.POLISH_END_TOL = 0.02 -- s: the same, once more at the end
+-- Cost of a wavy line, in seconds per 1/m^3: SMOOTH * integral of (change of curvature per metre)^2. The lap model
+-- measures curvature over 16 m, so bends shorter than that looked free and the tuning used them to gain time that does
+-- not exist (fn_imola, Variante Alta: the line swung every 8 m). input.smooth overrides it (the app's slider).
+M.SMOOTH = 30
 M.BACK = 400        -- m of track before a change whose speeds are recomputed (braking reaches back)
 M.FWD = 900         -- m after it (acceleration reaches further)
 
@@ -100,6 +105,7 @@ function M.run(inp, mode, n0, report, o)
     return lo
   end
 
+  local SMOOTH = inp.smooth or M.SMOOTH
   local n = {}
   local X, Z, D, RAW, VT, VP = {}, {}, {}, {}, {}, {}
   local W = max(2, floor(8 / STEP + 0.5))     -- curvature window, same as the app
@@ -111,6 +117,19 @@ function M.run(inp, mode, n0, report, o)
     local b = idx(j + 1)
     local dx, dz = X[b] - X[j], Z[b] - Z[j]
     D[j] = max(0.1, sqrt(dx * dx + dz * dz))
+  end
+  -- waviness cost of points j0..j1 (see M.SMOOTH): second differences of the path are curvature * STEP^2
+  local wk = SMOOTH / STEP ^ 5
+  local function wave(j0, j1)
+    if wk <= 0 then return 0 end
+    local s, lx, lz = 0, nil, nil
+    for t = j0, j1 + 1 do
+      local a, b, c = idx(t - 1), idx(t), idx(t + 1)
+      local ex, ez = X[a] - 2 * X[b] + X[c], Z[a] - 2 * Z[b] + Z[c]
+      if lx then s = s + (ex - lx) ^ 2 + (ez - lz) ^ 2 end
+      lx, lz = ex, ez
+    end
+    return s * wk
   end
   local function rawCurv(i)
     local a, c = idx(i - W), idx(i + W)
@@ -207,7 +226,7 @@ function M.run(inp, mode, n0, report, o)
   while p <= N do
     CPS[#CPS + 1] = p
     local L = M.LMAX
-    local TOL, LMIN = o.tol or M.TOL, o.lmin or M.LMIN
+    local TOL, LMIN = o.tol or inp.tol or M.TOL, o.lmin or inp.lmin or M.LMIN
     for _ = 1, 6 do
       local kmax = 1e-6
       for o = 0, floor(L / STEP) do kmax = max(kmax, K[idx(p + o)]) end
@@ -253,12 +272,13 @@ function M.run(inp, mode, n0, report, o)
   local function polish(tol)
     if (M.POLISH or 0) <= 0 then return end
     for j = 1, N do keep[j] = n[j] end
+    local w0 = wave(1, N)
     for _ = 1, M.POLISH do
       for j = 1, N do tmp[j] = (n[idx(j - 1)] + 2 * n[j] + n[idx(j + 1)]) / 4 end
       for j = 1, N do n[j] = clampN(j, tmp[j]) end
     end
     local t = full()
-    if t <= best + tol then
+    if t + wave(1, N) <= best + w0 + tol then
       best = t
     else
       for j = 1, N do n[j] = keep[j] end
@@ -303,7 +323,7 @@ function M.run(inp, mode, n0, report, o)
             local j = idx(e0 + t)
             old.n[t], old.D[t], old.RAW[t], old.K[t], old.VT[t], old.VP[t] = n[j], D[j], RAW[j], K[j], VT[j], VP[j]
           end
-          local oldT = 0
+          local oldT = wave(a0 - 2, a1 + 1)
           for t = 0, eLen do local j = idx(e0 + t) oldT = oldT + D[j] / max(1, VP[j]) end
           -- the largest nudge up to h that keeps every point of the bump inside the edges
           local hEff = h
@@ -350,10 +370,10 @@ function M.run(inp, mode, n0, report, o)
               local lim = sqrt(max(0, pv * pv + 2 * accelAt(j, pv) * D[j]))
               if lim < VP[nj] then VP[nj] = lim end
             end
-            newT = 0
+            newT = wave(a0 - 2, a1 + 1)
             for t = 0, eLen do local j = idx(e0 + t) newT = newT + D[j] / max(1, VP[j]) end
           else
-            newT = full()
+            newT = full() + wave(a0 - 2, a1 + 1)
           end
           if newT < oldT - 1e-5 then break end
           for t = 0, eLen do

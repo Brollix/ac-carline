@@ -263,6 +263,33 @@ for f = 1, 1500 do
 end
 bankCapture = false
 
+-- Smoothing slider: once it is still, the line is tuned again with the new value and saved with it
+do
+  storage.smooth = 0.8
+  for _ = 1, 30 do frame() end
+  local head = tostring(__savedLine):match('^[^\n]*')
+  if not head:find(';s80', 1, true) then error('smoothing: the line was not tuned again (' .. head .. ')') end
+end
+-- Replay: no line drawn, and nothing learned from the car it moves
+do
+  local quads, realQuad = 0, render.quad
+  render.quad = function(...) quads = quads + 1 return realQuad(...) end
+  frame()
+  if quads == 0 then error('replay: the line was not being drawn before it') end
+  sim.isReplayActive = true
+  local before, saved = __paths and #__paths or 0, 0
+  quads = 0
+  for _ = 1, 200 do
+    car.splinePosition = (car.splinePosition + 70 * dt / TRACK_LEN) % 1
+    car.position, car.speedKmh = pointAt(car.splinePosition), 250
+    frame()
+  end
+  for i = before + 1, #(__paths or {}) do if __paths[i]:find('learn_') or __paths[i]:find('calib_') then saved = saved + 1 end end
+  if quads > 0 or circles > 0 then error('replay: the line is drawn') end
+  if saved > 0 then error('replay: something was learned from it') end
+  sim.isReplayActive = false
+  render.quad = realQuad
+end
 -- CARLINE_PERF=1: microbenchmark of update and draw3D (the cost of the code, not of the fake car). 1500 frames
 -- each, 3 rounds, the best round; compare with the number from before a change (tools/golden.bat perf).
 if os.getenv and os.getenv('CARLINE_PERF') == '1' then

@@ -60,17 +60,17 @@ READING THE LINE
 - Ctrl+Shift+D turns the line on and off.
 
 TABS
-- Drive: "What am I looking at?", show the line, brake point marker, turn
-  off the game's ideal line, Learn speed only when alone on track, fastest
-  line for this car (progress, Recompute), line style and its settings.
-  Car tuning (closed): grip and braking multipliers, wet grip loss, corner
-  and braking margins (1.00 = on the limit; warns too late -> lower it,
-  too early -> raise it).
-- Look: the colours, Day and Night brightness with Preview night, distance
-  ahead, Ready zone, and the brake marker (markers at once, size, gear
-  number size, position, fade, preview).
-- Laps: ideal lap time against your best, sector times, and (closed) what
-  it learned per corner, reset and the track map.
+- Drive: show the line, brake point marker, how hard it asks you to brake
+  and corner (Cautious, Normal, Aggressive), Smoothing (low: fastest line,
+  high: cleaner and rounder line, a little slower) and what the colours mean.
+- Look: line style, distance ahead, brightness and colours. Closed: shape
+  and size, night, and the brake marker.
+- Laps: ideal lap time against your best, sector times, how many corners it
+  learned to take faster, and (closed) each corner, reset and the map.
+- Setup: hide the line in replays, turn off the game's ideal line, learn
+  speed only when alone on track, fastest line for this car. Closed: car
+  margins and grip (1.00 = on the limit; warns too late -> lower it, too
+  early -> raise it), wet road, diagnostics.
 - About: version, author, Discord for feedback, and the GitHub page (newest version, issues, contributions).
 
 The car's data is always used and learning is always on.
