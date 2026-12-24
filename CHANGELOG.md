@@ -33,6 +33,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | Braking is read from the first instant of the braking, where a car with downforce brakes hardest, and a corner taken much faster than the line is learned whole at once |
 | Car model | A car whose downforce can't be understood starts with that of its kind instead of none, until it is measured on the first straight |
 | Line | Corner exits use the whole road where that is faster (Fuji, the hairpin of sector 2). 0.02 to 0.3 s a lap on the tracks tried |
+| Line | No more swing just after the finish line (Lausitzring: up to 13 m to the side on the straight). Where the lap closes the game can leave a gap or repeat a stretch, and the line bent to make up for it |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

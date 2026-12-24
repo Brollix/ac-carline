@@ -1952,6 +1952,28 @@ local SAXA, SAZA = {}, {}        -- AI line sideways direction
 local LO, HI = {}, {}            -- room for the line: sideways offsets from the AI line, inside the track edges
 local baseKey = 'default'        -- car + track + layout
 
+-- The points around the start/finish line may have been moved to even them out (LineOpt.evenSeam). The game's progress (0
+-- to 1) at point i, and the point (with decimals) at a progress.
+local function progressAt(i)
+  local s = PAL.seam
+  local k = s and ((i - s.from) % St.N) + 1
+  local u = k and s.u[k] or i
+  return ((u - 1) / St.N) % 1
+end
+function PAL.pointAt(sp)
+  local x, s = sp * St.N + 1, PAL.seam
+  if not s then return x end
+  local n, u = #s.u, x < s.from - 1 and x + St.N or x
+  if u >= s.u[n] or u <= s.u[1] then return x end
+  local a, b = 1, n
+  while b - a > 1 do
+    local mid = math.floor((a + b) / 2)
+    if s.u[mid] <= u then a = mid else b = mid end
+  end
+  x = s.from + a - 1 + (u - s.u[a]) / math.max(1e-6, s.u[b] - s.u[a])
+  return x >= St.N + 1 and x - St.N or x
+end
+
 local function sampleTrack()
   local sim = ac.getSim()
   local len = sim.trackLengthM
@@ -1985,7 +2007,8 @@ local function sampleTrack()
     local x, y, z = {}, {}, {}
     for i = 1, St.N do x[i], y[i], z[i] = PA[i].x, PA[i].y, PA[i].z end
     local gap = (PA[1] - PA[St.N]):length()
-    if gap < 6 * STEP and LineOpt.evenSeam(x, y, z, St.N) then
+    PAL.seam = gap < 50 * STEP and LineOpt.evenSeam(x, y, z, St.N) or nil
+    if PAL.seam then
       for i = 1, St.N do PA[i] = vec3(x[i], y[i], z[i]) end
       Log.write('info', string.format('start/finish: %.2f m between the last point and the first (step %.2f m), evened out', gap, spread / (St.N - 1)))
     end
@@ -2192,7 +2215,7 @@ function readSides()
   PAL.wetCur = { wetStep, PAL.wetKey(wetStep) }
   local raw, sumW = {}, {}
   for i = 1, St.N do
-    local ok, s = pcall(ac.getTrackAISplineSides, (i - 1) / St.N)
+    local ok, s = pcall(ac.getTrackAISplineSides, progressAt(i))
     local l, r = 0, 0
     if ok and s then l, r = s.x or 0, s.y or 0 end
     raw[i] = { l, r }
@@ -2395,10 +2418,11 @@ local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.we
 -- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
 -- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking;
 -- 7: polish pass against zig-zags; 8: a wavy line costs time, by the Smoothing slider;
--- 9: no bend at the start/finish line; 10: wide nudges, for corner exits):
+-- 9: no bend at the start/finish line; 10: wide nudges, for corner exits;
+-- 11: no swing after the finish line where the game leaves a gap there):
 -- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
 -- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
-local LINE_VERSION = 10
+local LINE_VERSION = 11
 
 -- Smoothing slider (0..1): what lineopt gets. The cost of a wavy line (M.SMOOTH there: 1, 32 at the middle, 1000) and how
 -- far apart the control points are (tol 0.1, 0.2, 0.4 m; at least 10, 15, 20 m).
@@ -2736,8 +2760,8 @@ local function update(dt)
   local car = ac.getCar(0)
   if not car then return end
   local sp = car.splinePosition or 0
-  PAL.spf = sp * St.N + 1                       -- same, as a fractional point index
-  St.ci = idx(math.floor(sp * St.N) + 1)
+  PAL.spf = PAL.pointAt(sp)                     -- same, as a fractional point index
+  St.ci = idx(math.floor(PAL.spf))
   St.v = (car.speedKmh or 0) / 3.6
 
   if not PAL.replay then Log.guard('car data', function()

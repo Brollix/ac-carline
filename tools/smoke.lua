@@ -483,20 +483,34 @@ do
 end
 
 -- The step across the start/finish line is evened out, whether it was short, long or overlapping
-for _, last in ipairs({ -1.5, 0.4, 3.6 }) do
+for _, last in ipairs({ -1.5, 0.4, 3.6, 14, 40, -20 }) do
   local n, R = 400, 200
+  if math.abs(last) > 6 then n, R = 2000, 1000 end
   local x, y, z = {}, {}, {}
   local total = 2 * math.pi * R
   for i = 1, n do
     local a = (i - 1) * (total - last) / (n - 1) / R
     x[i], y[i], z[i] = R * math.cos(a), 0, R * math.sin(a)
   end
-  if not require('lineopt').evenSeam(x, y, z, n) then error('seam: not evened out for ' .. last) end
+  local seam = require('lineopt').evenSeam(x, y, z, n)
+  if not seam then error('seam: not evened out for ' .. last) end
+  -- the car's progress leads to the point it is next to
+  local St2 = require('cl_state')
+  local keepN, keepS = St2.N, St2.pal.seam
+  St2.N, St2.pal.seam = n, seam
+  for _, q in ipairs({ 5, 60, 200, n - 200, n - 60, n - 30 }) do
+    local a = (q - 1) * (total - last) / (n - 1) / R          -- where the game puts progress (q - 1) / n
+    local p = St2.pal.pointAt((q - 1) / n)
+    local i = (math.floor(p + 0.5) - 1) % n + 1
+    local d = math.sqrt((x[i] - R * math.cos(a)) ^ 2 + (z[i] - R * math.sin(a)) ^ 2)
+    if d > 1.7 then error(string.format('seam: progress of point %d leads %.1f m away (last %.1f)', q, d, last)) end
+  end
+  St2.N, St2.pal.seam = keepN, keepS
   for i = 1, n do
     local j = i % n + 1
     local d = math.sqrt((x[j] - x[i]) ^ 2 + (z[j] - z[i]) ^ 2)
     if math.abs(d - total / n) > 0.15 then error(string.format('seam: a step of %.2f m at %d (last %.1f)', d, i, last)) end
-    if math.abs(math.sqrt(x[i] ^ 2 + z[i] ^ 2) - R) > 0.05 then error('seam: point off the track line') end
+    if math.abs(math.sqrt(x[i] ^ 2 + z[i] ^ 2) - R) > 0.05 + last * last / (8 * R) then error('seam: point off the track line') end
   end
 end
 

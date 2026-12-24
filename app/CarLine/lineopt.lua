@@ -51,10 +51,13 @@ M.FWD = 900         -- m after it (acceleration reaches further)
 
 -- Where the track's own line ends and starts again, the step between the last point and the first isn't the same as the
 -- others (the game's progress runs over a different length). Everything here takes the points as evenly spaced, so
--- that step bent the line there. x, y, z (1..N) are spread evenly over M.SEAM points on each side; the rest stay.
+-- that step bent the line there. x, y, z (1..N) are spread evenly over M.SEAM points on each side (more when a lot is
+-- missing or repeated, so no step is over 4% off); the rest stay.
+-- Returns { from, u }: point from + k - 1 (going round past N) is now where the old numbering had u[k]; false if nothing
+-- was done.
 M.SEAM = 40
-function M.evenSeam(x, y, z, N)
-  local W = M.SEAM
+function M.evenSeam(x, y, z, N, W)
+  W = W or M.SEAM
   if N < 6 * W then return false end
   local function at(k) return (k - 1) % N + 1 end
   local function gap(a, b) return math.sqrt((x[b] - x[a]) ^ 2 + (z[b] - z[a]) ^ 2) end
@@ -70,21 +73,25 @@ function M.evenSeam(x, y, z, N)
     list[#list] = nil
   end
   if #list == W + 1 and math.abs(gap(N, 1) - step) < 0.02 * step then return false end
+  local last = #list
   for k = 1, W + 1 do list[#list + 1] = k end
   local s = { 0 }
   for q = 2, #list do s[q] = s[q - 1] + gap(list[q - 1], list[q]) end
-  local total, n, q, new = s[#s], 2 * W + 1, 1, {}
+  local total, n, q, new, u = s[#s], 2 * W + 1, 1, {}, {}
+  if math.abs(total / n - step) > 0.04 * step and N >= 12 * W then return M.evenSeam(x, y, z, N, 2 * W) end
   for k = 1, n - 1 do
     local t = total * k / n
     while s[q + 1] < t do q = q + 1 end
     local a, b, f = list[q], list[q + 1], (t - s[q]) / math.max(1e-9, s[q + 1] - s[q])
+    local ua, ub = a + (q > last and N or 0), b + (q + 1 > last and N or 0)
+    u[k] = ua + (ub - ua) * f
     new[k] = { x[a] + (x[b] - x[a]) * f, y[a] + (y[b] - y[a]) * f, z[a] + (z[b] - z[a]) * f }
   end
   for k = 1, n - 1 do
     local j = at(N - W + k)
     x[j], y[j], z[j] = new[k][1], new[k][2], new[k][3]
   end
-  return true
+  return { from = N - W + 1, u = u }
 end
 
 function M.run(inp, mode, n0, report, o)
@@ -159,14 +166,18 @@ function M.run(inp, mode, n0, report, o)
     local dx, dz = X[b] - X[j], Z[b] - Z[j]
     D[j] = max(0.1, sqrt(dx * dx + dz * dz))
   end
-  -- waviness cost of points j0..j1 (see M.SMOOTH): second differences of the path are curvature * STEP^2
+  -- waviness cost of points j0..j1 (see M.SMOOTH): changes of direction are curvature * STEP. From the direction of each
+  -- step, not from its length: where the lap closes, the game can leave 12 m or more between the last point and the first,
+  -- and with plain second differences that long step cost more than anything else. The tuning bent the line up to 13 m to
+  -- the side to make it cheaper (tmm_lausitzring, just after the finish line).
   local wk = SMOOTH / STEP ^ 5
   local function wave(j0, j1)
     if wk <= 0 then return 0 end
     local s, lx, lz = 0, nil, nil
     for t = j0, j1 + 1 do
       local a, b, c = idx(t - 1), idx(t), idx(t + 1)
-      local ex, ez = X[a] - 2 * X[b] + X[c], Z[a] - 2 * Z[b] + Z[c]
+      local da, db = STEP / D[a], STEP / D[b]
+      local ex, ez = (X[c] - X[b]) * db - (X[b] - X[a]) * da, (Z[c] - Z[b]) * db - (Z[b] - Z[a]) * da
       if lx then s = s + (ex - lx) ^ 2 + (ez - lz) ^ 2 end
       lx, lz = ex, ez
     end
