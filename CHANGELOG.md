@@ -25,6 +25,9 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | Your own trajectory is copied much less: only in a real corner (never on a straight or a flat-out kink), and only if you were at least 1% faster in two passes, with the same speed or more and less sideways force than on the app's line |
 | Line | **Lock the line** (Drive tab): the shape stays as it is, braking and speed keep learning |
 | Line | **Recompute the line** and the Smoothing slider now drop what was copied from your trajectory; the speeds learned stay |
+| Line | One braking zone per turn. A turn with two slow points went red, let go and went red again; if there is no room to gain 10 km/h between them, the line now asks to brake once and hold (fn_imola: 10-12 such places per lap down to 1-2) |
+| Learning | A car touching the ground or a kerb is no longer taken for a crash (Oschersleben C9: the corner lost 8% of its speed lap after lap without a crash). It has to lose speed too |
+| Car model | Cars whose downforce makes no sense in the file nor in the game (RSS GT cars with their own physics) get it from the load on the tyres, once two readings agree |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

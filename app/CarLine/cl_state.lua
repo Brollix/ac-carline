@@ -24,6 +24,7 @@ St.P, St.D, St.K, St.VT, St.VP, St.VTB = {}, {}, {}, {}, {}, {}
 St.PE, St.DA, St.KA = {}, {}, {}
 St.SAX, St.SAZ = {}, {}                        -- AI line sideways direction (for lateral offsets)
 St.OFF = {}                                    -- lateral offset of the drawn line from the AI line (m)
+St.VD = {}                                     -- VP as shown: one braking zone per turn (PAL.showSpeeds)
 St.VPA = {}                                    -- AI line at the limit (no safety margin) -> virtual time
 St.GM = {}                                     -- per-point grip multiplier of the learned corners
 St.CAL = { latB = {}, brakeB = {} }              -- learned from the g-forces the car reaches (per car)
@@ -65,7 +66,7 @@ St.owners = {
   N = 'track', P = 'track', D = 'track', K = 'track', PE = 'track', DA = 'track', KA = 'track',
   SAX = 'track', SAZ = 'track', OFF = 'track', MX = 'track', MZ = 'track', saveKey = 'track', carId = 'track',
   mapMinX = 'track', mapMaxX = 'track', mapMinZ = 'track', mapMaxZ = 'track',
-  VT = 'profile', VP = 'profile', VTB = 'profile', VPA = 'profile', aiLapT = 'profile',
+  VT = 'profile', VP = 'profile', VD = 'profile', VTB = 'profile', VPA = 'profile', aiLapT = 'profile',
   GM = 'learn', CORN = 'learn', ZONE = 'learn', pass = 'learn',          -- pass: also track and main reset it
   model = 'model', modelInputs = 'model', CAL = 'model',
   opt = 'track',                                                         -- also grip and main write opt.* fields

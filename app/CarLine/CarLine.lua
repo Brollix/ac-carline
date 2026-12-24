@@ -306,11 +306,17 @@ function PAL.need(c, v)
   return s.gm * (v * v) / (s.v * s.v) * s.lat / math.max(0.1, latAcc(v))
 end
 
+-- The speeds the colours, the brake marker and the HUD use (PAL.profile.single). After every new VP.
+function PAL.showSpeeds()
+  PAL.profile.single(St.VD, VP, K, D, PAL.profQ or profileInputs(), S.safety)
+end
+
 -- Drawn line (with learning) + AI line at the limit (for the virtual time)
 local function computeProfile()
   PAL.slice = nil        -- a sliced recompute in progress is for an older state (and shares tables with this one)
   local t0 = os.clock()
   profileInto(VT, VP, K, D, S.safety, S.brakeSafety, true)
+  PAL.showSpeeds()
   for _, c in ipairs(St.CORN) do c.shown = shownFrom(c, VT) end
   profileInto(VTA, VPA, KA, DA, 1.0, 1.0, true, true)
   local ms = (os.clock() - t0) * 1000
@@ -494,6 +500,7 @@ function PAL.showSlice()
     VT[i], VP[i], VTA[i], VPA[i] = b.vt[i], b.vp[i], b.at[i], b.ap[i]
     if s.full then VTB[i], VPB[i] = b.bt[i], b.bp[i] end
   end
+  PAL.showSpeeds()
   if s.full then PAL.uncertDirty = true end     -- the lap estimate waits until the car is stopped
   if #ch == 0 then return end
   table.sort(ch, function(x, y) return math.abs(x.d) > math.abs(y.d) end)
@@ -735,7 +742,7 @@ function loadCalibration()
   CAL.latB, CAL.brakeB = {}, {}
   SEEN_LAT, SEEN_BRK = {}, {}
   GEN.L, GEN.B, GEN.desc = {}, {}, nil
-  PAL.aeroLive, PAL.aeroSum, PAL.aeroLogged = nil, nil, nil
+  PAL.aeroLive, PAL.aeroSum, PAL.aeroLogged, PAL.aeroLoad = nil, nil, nil, nil
   local text = readFile(calPath())
   local ver = text and text:sub(1, 2)
   if ver == 'v2' or ver == 'v3' then
@@ -842,7 +849,8 @@ function PAL.trackAero(car, dt)
   if not St.model or PAL.aeroOff or type(ac.getCarPhysics) ~= 'function' then return false end
   local info = St.model.info
   local wanted = info.generic or info.aeroBad
-  if PAL.aeroLogged and not (wanted and os.clock() - PAL.aeroLogged > 60) then return false end
+  local wait = PAL.aeroLoad and not PAL.aeroLive and 5 or 60      -- the second reading of the tyre load comes soon
+  if PAL.aeroLogged and not (wanted and os.clock() - PAL.aeroLogged > wait) then return false end
   local acc = field(car, 'acceleration')
   if St.v < 33 or not acc or math.abs(acc.x) > 0.4 or (field(car, 'brake') or 0) > 0.05 or field(car, 'drsActive') == true then return false end
   local ph = ac.getCarPhysics(0)
@@ -872,13 +880,30 @@ function PAL.trackAero(car, dt)
   local byLoad = s.fz > 0 and (s.fz - mass * G * s.t) / s.q or nil
   local good = n > 0 and a.cda > CarModel.CDA_MIN and a.cda < 4 and a.cla > -1 and a.cla < 12
     and (not byLoad or math.abs(byLoad - a.cla) < 1 + 0.3 * math.abs(a.cla))
+  -- neither the file nor the game's wings make sense (RSS cars with their own physics: rss_gtm_lux_v8, ClA 0.15 in the
+  -- file, -0.15 in the game, 2.93 by the load on the tyres): the load is a measurement. Used once two of them agree, 15%
+  -- under it, with the drag that usually comes with that downforce.
+  local load
+  if wanted and not good and byLoad and byLoad > 0.5 and byLoad < 8 then
+    local prev = PAL.aeroLoad
+    PAL.aeroLoad = byLoad
+    if prev and math.abs(prev - byLoad) < 0.2 * math.max(prev, byLoad) then
+      load = true
+      a.cla = 0.85 * (prev + byLoad) / 2
+      a.cda = 0.55 + 0.2 * a.cla
+      a.front = info.cg or 0.5
+    end
+  end
+  if load and not PAL.aeroLive then
+    Log.write('info', string.format('aero of %s: from the load on the tyres, ClA %.2f, drag estimated CdA %.2f', St.carId, a.cla, a.cda))
+  end
   if not PAL.aeroLogged then
     Log.write('info', string.format('aero of %s: file ClA %.2f CdA %.2f | game ClA %.2f CdA %.2f (%d wings, front %.2f, lift %.3f/%.3f, drag %s, ClA from tyre load %s) | used: %s',
       St.carId, info.fileCla or 0, info.fileCda or 0, a.cla, a.cda, n, a.front, lf, lr, tostring(field(car, 'aeroDrag')),
-      byLoad and string.format('%.2f', byLoad) or 'n/a', not wanted and 'file' or good and 'game' or 'neither makes sense'))
+      byLoad and string.format('%.2f', byLoad) or 'n/a', not wanted and 'file' or good and 'game' or PAL.aeroLoad and 'tyre load, if a second reading agrees' or 'neither makes sense'))
   end
   PAL.aeroLogged = os.clock()
-  if not (wanted and good) then return false end
+  if not (wanted and (good or load)) then return false end
   local old = PAL.aeroLive
   if old and math.abs(a.cla - old.cla) < 0.12 * math.max(1, math.abs(old.cla)) and math.abs(a.cda - old.cda) < 0.12 * old.cda then return false end
   local after = keepCorners()
@@ -892,7 +917,7 @@ function PAL.trackAero(car, dt)
   if not St.model then return false end
   after()
   saveCalibration()
-  setMsg('Downforce of this car read from the game')
+  setMsg(load and 'Downforce of this car measured from the tyres' or 'Downforce of this car read from the game')
   return true
 end
 
@@ -1544,11 +1569,40 @@ function PAL.othersOnTrack()
 end
 
 -- Something went wrong this frame: a hit (wall or car), all four wheels off the track, or the car pointing away
--- from where it goes. Returns 'crash', 'off track', 'spin' or nil. collidedWith: -1 no collision, 0 the track
--- (walls, barriers; counted only with some depth), >0 another car.
+-- from where it goes. Returns 'crash', 'off track', 'spin' or nil. collidedWith: -1 no collision, 0 the track, >0
+-- another car. The track is also the ground and the kerbs: a low car touching a kerb at oschersleben's C9 was taken for a
+-- crash lap after lap, with no time lost, and the corner lost 8% each time. So a touch is a crash only if the car's
+-- velocity changes, within 0.12 s, by more than its tyres can do.
+function PAL.hitStep(car)
+  local H = PAL.hits or { t = 0, at = -9, said = -99, q = {} }
+  PAL.hits = H
+  H.t = H.t + St.frameDt
+  local vel = field(car, 'velocity')
+  local x, z = vel and vel.x or St.v, vel and vel.z or 0
+  local q = H.q
+  q[#q + 1] = { H.t, x, z }
+  while #q > 2 and H.t - q[2][1] >= 0.12 do table.remove(q, 1) end
+  local cw = field(car, 'collidedWith')
+  if cw == 0 and (field(car, 'collisionDepth') or 0) > 0 then
+    if H.t - H.at > 0.2 then H.new = true end
+    H.at = H.t
+  end
+  local tyres = math.max(latAcc(St.v), brakeAcc(St.v))
+  local jump = math.sqrt((x - q[1][2]) ^ 2 + (z - q[1][3]) ^ 2)
+  H.crash = H.t - H.at < 0.2 and jump > 1 + 1.5 * tyres * (H.t - q[1][1])
+  if H.crash then H.new = nil end
+  if H.new and H.t - H.at >= 0.2 then
+    H.new = nil
+    if H.t - H.said > 20 then
+      H.said = H.t
+      Log.write('info', string.format('touched the ground or a kerb at %.2f km without losing speed: not a crash', St.ci * STEP / 1000))
+    end
+  end
+end
+
 function PAL.incident(car)
   local cw = field(car, 'collidedWith')
-  if type(cw) == 'number' and (cw > 0 or (cw == 0 and (field(car, 'collisionDepth') or 0) > 0)) then return 'crash' end
+  if (type(cw) == 'number' and cw > 0) or (PAL.hits and PAL.hits.crash) then return 'crash' end
   local wo = field(car, 'wheelsOutside')
   if type(wo) == 'number' and wo >= 4 then return 'off track' end
   if St.v > 11 then
@@ -1656,6 +1710,7 @@ function PAL.liftStep(car)
 end
 
 local function trackLearning(car)
+  PAL.hitStep(car)
   if #St.CORN == 0 then prevCi = St.ci return end
   -- finish line crossed: what was learned this lap is confirmed
   if prevCi and prevCi > St.N * 0.9 and St.ci < St.N * 0.1 then PAL.lapNo = (PAL.lapNo or 0) + 1 end
@@ -2709,7 +2764,7 @@ local function update(dt)
   local maxSteps = math.floor(math.max(S.ahead, 600) / STEP)
   for o = 0, maxSteps do
     local j = idx(St.ci + o)
-    if St.v > VP[j] then St.brakeIn = dist break end
+    if St.v > St.VD[j] then St.brakeIn = dist break end
     dist = dist + D[j]
   end
 
@@ -2888,9 +2943,9 @@ end
 -- Speed at the slowest point of the corner that starts at point j: runs forward along the line until the
 -- profile climbs back up
 function PAL.apexSpeed(j)
-  local mn = VP[j]
+  local mn = St.VD[j]
   for k = 1, 300 do
-    local x = VP[idx(j + k)]
+    local x = St.VD[idx(j + k)]
     if x < mn then mn = x elseif x > mn * 1.25 then break end
   end
   return mn
@@ -2928,6 +2983,7 @@ local function drawMark(p, alpha, gear)
 end
 
 local function drawLine3D()
+  local VD = St.VD
   updateNight()
   render.setBlendMode(render.BlendMode.AlphaBlend)
   render.setCullMode(render.CullMode.None)
@@ -2965,14 +3021,14 @@ local function drawLine3D()
   local nbp = 0
   for o = toO, fromO, -1 do
     local j = idx(St.ci + o)
-    local r = St.v / VP[j]
+    local r = St.v / VD[j]
     local k
     local flat = false
     if r >= 1 then
-      local cp = capV ~= nil and VP[j] >= capV * 0.999
+      local cp = capV ~= nil and VD[j] >= capV * 0.999
       capRun = (not prevRed and cp) or (prevRed and capRun and cp)
       flat = cp
-      runMin = (prevRed and runMin) and math.min(runMin, VP[j]) or VP[j]
+      runMin = (prevRed and runMin) and math.min(runMin, VD[j]) or VD[j]
       prevRed = true
       distToRed = 0
       k = colorIndex(r)
@@ -2995,7 +3051,7 @@ local function drawLine3D()
         k = math.min(colorIndex(r), greenMax)
       end
       -- close to the wet top speed of the straights: yellow to orange as you get near it
-      if capV and VP[j] >= capV * 0.999 and r > 0.8 then
+      if capV and VD[j] >= capV * 0.999 and r > 0.8 then
         local kc = math.floor((0.40 + 0.45 * math.min(1, (r - 0.8) / 0.2)) * PAL_STEPS + 0.5)
         if kc > k then k, flat = kc, true end
       end

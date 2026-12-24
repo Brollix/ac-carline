@@ -82,6 +82,59 @@ function M.run(vt, vp, kk, dd, q, sf, sb, gm, bm, withAccel, gs, breathe)
   end
 end
 
+-- The speeds to show. A turn can have two slow points with a slightly faster stretch between them (a bump in the
+-- curvature, two corners that are nearly one): the line went red, let go for a moment and went red again, as two braking
+-- zones in one turn. If a car leaving the first slow point at full throttle would gain less than M.HOLD over the faster of
+-- the two before braking again, that stretch gets the faster one's speed: brake once and hold it. Two turns with room to
+-- accelerate between them keep both braking zones. Only for showing: the learning uses vp as it is.
+M.HOLD = 10 / 3.6     -- m/s
+M.HOLD_M = 200        -- m between the two slow points, at most
+function M.single(out, vp, kk, dd, q, sf)
+  local N, top = q.N, q.top
+  for i = 1, N do out[i] = vp[i] end
+  local held = 0
+  for _ = 1, 6 do
+    -- slow points: the last point of each stretch that ends going up and was reached going down
+    local low, down = {}, false
+    for pass = 1, 2 do                       -- the first lap only finds out how it arrives at the start
+      for i = 1, N do
+        local a, b = out[i], out[i % N + 1]
+        if b < a - 1e-4 then down = true
+        elseif b > a + 1e-4 then
+          if down and pass == 2 then low[#low + 1] = i end
+          down = false
+        end
+      end
+    end
+    local n, changed = #low, false
+    if n < 2 then break end
+    for x = 1, n do
+      local a, b = low[x], low[x % n + 1]
+      local hold = math.max(out[a], out[b])
+      local v, peak, dist, j = out[a], 0, 0, a
+      while j ~= b and dist <= M.HOLD_M do
+        local lat = M.look(q.lat, v, top) * sf + q.bank[j]
+        local acc = M.look(q.acc, v, top) * M.circle(kk[j], v, lat) - G * q.sn[j]
+        v = math.sqrt(math.max(1, v * v + 2 * acc * dd[j]))
+        dist = dist + dd[j]
+        j = j % N + 1
+        if v > out[j] then v = out[j] end
+        if v > peak then peak = v end
+      end
+      if j == b and peak - hold < M.HOLD then
+        j = a
+        while j ~= b do
+          if out[j] > hold then out[j] = hold changed = true end
+          j = j % N + 1
+        end
+        held = held + 1
+      end
+    end
+    if not changed then break end
+  end
+  return held
+end
+
 -- Memory shared by the app and the worker (ac.connect). The app fills the inputs and raises req; the worker computes,
 -- fills vt..bp and sets ack to that req. alive is set by the worker when it starts. Arrays are used from index 1 (the
 -- car's limits from 0).

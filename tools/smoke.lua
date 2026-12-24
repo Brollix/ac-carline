@@ -97,7 +97,7 @@ if PROTECTED then
 end
 -- CARLINE_AERO: the game reports ClA 2.8 and CdA 1.0. =bad: the car's aero.ini gives no sensible drag, so those must be
 -- used. =good: the file is fine, so it must be used and the game's ignored. =wrong: like bad, but the game's values say
--- lift where the tyres show downforce: neither must be used.
+-- lift where the tyres show downforce: the load on the tyres must be used, 15% under.
 local AERO = os.getenv and os.getenv('CARLINE_AERO')
 if AERO then
   local sign = AERO == 'wrong' and 1 or -1
@@ -291,6 +291,7 @@ local v = 30
 -- model has the car at full throttle: after two laps it must become a corner. CARLINE_CRASH=1: from the second lap on,
 -- the car hits the wall inside the hairpin: that pass must count as a crash.
 local LIFT = os.getenv and os.getenv('CARLINE_LIFT') == '1'
+local CRASHED = false
 local CRASH = os.getenv and os.getenv('CARLINE_CRASH') == '1'
 bankCapture = BANK ~= 0
 for f = 1, 1500 do
@@ -308,7 +309,11 @@ for f = 1, 1500 do
   end
   if CRASH and laps >= 1 then
     local hit = sTrack > 700 and sTrack < 712
-    car.collidedWith, car.collisionDepth = hit and 0 or -1, hit and 0.3 or 0
+    if hit and not CRASHED then v = v - 9 end                 -- the wall takes 9 m/s at once
+    CRASHED = hit
+    car.velocity = vec3(v, 0, 0)
+    local kerb = laps == 1 and sTrack > 100 and sTrack < 112  -- a kerb touches the floor and takes nothing
+    car.collidedWith, car.collisionDepth = (hit or kerb) and 0 or -1, (hit or kerb) and 0.3 or 0
   end
   bankCapture = BANK ~= 0 and f % 50 == 0      -- a sample of the frames is plenty
   frame()
@@ -352,13 +357,13 @@ end
 if AERO then
   local St2 = require('cl_state')
   local i, log = St2.model.info, tostring(__carlineLog)
-  local want = ({ good = 'used: file', bad = 'used: game', wrong = 'neither makes sense' })[AERO]
+  local want = ({ good = 'used: file', bad = 'used: game', wrong = 'tyre load, if' })[AERO]
   if not log:find(want, 1, true) then error('aero: not in the log: ' .. want) end
   local cla = i.claF + i.claR
   print(string.format('    aero %s: ClA %.2f, CdA %.2f, top speed %.0f km/h', AERO, cla, i.cda, St2.model.vTop * 3.6))
   if AERO == 'bad' and (math.abs(cla - 2.8) > 0.01 or math.abs(i.cda - 1.0) > 0.01) then error('aero: the game values were not used') end
   if AERO == 'good' and (cla > 1 or i.aeroLive) then error('aero: the file was not used') end
-  if AERO == 'wrong' and i.aeroLive then error('aero: values against the tyre load were used') end
+  if AERO == 'wrong' and math.abs(cla - 2.8 * 0.85) > 0.05 then error('aero: the load on the tyres was not used') end
 end
 
 if WORKER then
@@ -409,6 +414,33 @@ do
   if try(function(t) return t > 20 and 1.5 or -0.7 end) then error('own line: one with an S was used') end
   c.own, c.ownStart, c.useOwn = own, start, use
   St2.hooks.applyLines()
+end
+
+-- One braking zone per turn: two slow points with no room to accelerate between them are held at the faster one's
+-- speed; with room, both zones stay. The speeds to show are never over the profile's.
+do
+  local prof = require('profile')
+  local n = 600
+  local q = { N = n, top = 90, lat = {}, acc = {}, sn = {}, bank = {} }
+  for k = 0, 90 do q.lat[k], q.acc[k] = 15, 5 end
+  local function zones(gapPts)
+    local vp, kk, dd, out = {}, {}, {}, {}
+    for i = 1, n do
+      local a, b = math.abs(i - 200), math.abs(i - 200 - gapPts)
+      vp[i], kk[i], dd[i] = math.min(80, math.sqrt(40 ^ 2 + 40 * a), math.sqrt(38 ^ 2 + 40 * b)), 0, 2
+      q.sn[i], q.bank[i] = 0, 0
+    end
+    prof.single(out, vp, kk, dd, q, 1)
+    local lows, down = 0, true
+    for i = 2, n do
+      if out[i] > vp[i] + 1e-6 then error('single: faster than the profile') end
+      if out[i] < out[i - 1] - 1e-4 then down = true
+      elseif out[i] > out[i - 1] + 1e-4 then if down then lows = lows + 1 end down = false end
+    end
+    return lows
+  end
+  if zones(12) ~= 1 then error('single: a turn with a bump still has ' .. zones(12) .. ' braking zones') end
+  if zones(95) ~= 2 then error('single: two separate turns have ' .. zones(95) .. ' braking zones') end
 end
 
 -- The step across the start/finish line is evened out, whether it was short, long or overlapping
@@ -599,6 +631,7 @@ end
 if LIFT and not (__carlineLog and __carlineLog:find('lift corner learned', 1, true)) then
   error('lift corners: the repeated lift on the straight never became a corner')
 end
+if CRASH and not tostring(__carlineLog):find('without losing speed: not a crash', 1, true) then error('crash: a kerb was taken for a crash') end
 if CRASH and not (__carlineLog and __carlineLog:find('crash in the corner', 1, true)) then
   error('crash: a hit inside the corner was not counted (collidedWith / collisionDepth)')
 end
