@@ -112,6 +112,76 @@ local function tyreAxle(ini, section)
 end
 
 ---------------------------------------------------------------------------
+-- Cars whose data can't be read (protected data.acd): grip as g0 + k * v^2, in g (tyres + downforce), for cornering and
+-- for braking. It starts from what cars of the same kind do and is fitted to what the car is seen doing.
+---------------------------------------------------------------------------
+
+-- The low side (20th percentile) of 203 cars with readable data, by kind; GT3 braking from sessions with URD cars.
+M.KINDS = {
+  top         = { lat = { 1.60, 0.00025 }, brk = { 1.60, 0.00030 }, vTop = 330 },   -- formula cars and prototypes
+  gt3         = { lat = { 1.41, 0.00012 }, brk = { 1.30, 0.00012 }, vTop = 285 },
+  gt4         = { lat = { 1.25, 0.00005 }, brk = { 1.30, 0.00005 }, vTop = 260 },
+  race        = { lat = { 1.28, 0.00002 }, brk = { 1.30, 0.00003 }, vTop = 270 },
+  raceOld     = { lat = { 1.07, 0 },       brk = { 1.00, 0 },       vTop = 260 },
+  street      = { lat = { 1.08, 0 },       brk = { 1.10, 0 },       vTop = 250 },
+  streetOld   = { lat = { 0.93, 0 },       brk = { 0.90, 0 },       vTop = 200 },
+}
+
+-- Kind, mass, power and top speed from the car's public description (ui_car.json) and its folder name
+function M.describe(text, carId)
+  text = (text or ''):lower()
+  local function str(key) return text:match('"' .. key .. '"%s*:%s*"([^"]*)"') or '' end
+  local function spec(key, lo, hi)
+    local x = tonumber((str(key):gsub(',', ''):match('%d+%.?%d*')))
+    return x and x >= lo and x <= hi and x or nil
+  end
+  local tags = text:match('"tags"%s*:%s*%[([^%]]*)') or ''
+  local year = tonumber(text:match('"year"%s*:%s*"?(%d%d%d%d)')) or 0
+  local names = ' ' .. tags .. ' ' .. str('name') .. ' ' .. (carId or ''):lower()
+  local function has(list) for _, w in ipairs(list) do if names:find(w, 1, true) then return true end end return false end
+  local old = tags:find('vintage', 1, true) or tags:find('historic', 1, true) or (year > 0 and year < 1990)
+  local kind
+  if str('class') == 'race' then
+    if old then kind = 'raceOld'
+    elseif has({ 'gt3', 'gte', 'egt', 'gtd', 'gt2' }) then kind = 'gt3'
+    elseif has({ 'gt4' }) then kind = 'gt4'
+    elseif has({ 'singleseater', 'lmp', 'lmdh', 'lmh', 'hypercar', 'prototype', 'formula' }) then kind = 'top'
+    else kind = 'race' end
+  else
+    kind = old and 'streetOld' or 'street'
+  end
+  return { kind = kind, mass = spec('weight', 300, 4000), bhp = spec('bhp', 30, 2500), vTop = spec('topspeed', 100, 450) }
+end
+
+-- Fits { g0, k } to obs = { { v (m/s), g }, ... }, starting from prior. What is seen in one corner moves the whole curve,
+-- each part as far as the data tells tyres from downforce. A reading far above the rest (kerb, bump) counts little, and
+-- one below the prior says nothing (the driver was not at the limit).
+function M.fitGrip(prior, obs)
+  local V2 = 2500          -- (50 m/s)^2: puts k on the scale of g0
+  local a0, b0 = prior[1], prior[2] * V2
+  local a, b = a0, b0
+  if #obs == 0 then return { a0, prior[2] } end
+  for _ = 1, 12 do
+    local LA, LB = 0.4, 1.5       -- how much the prior weighs, in readings
+    local saa, sab, sbb, sa, sb = LA, 0, LB, 0, 0
+    for _, o in ipairs(obs) do
+      local x = o[1] * o[1] / V2
+      local y = math.max(0, o[2] - a0 - b0 * x)
+      local r = y - (a - a0) - (b - b0) * x
+      local w = r > 0.12 and 0.12 / r or 1
+      saa, sab, sbb = saa + w, sab + w * x, sbb + w * x * x
+      sa, sb = sa + w * y, sb + w * x * y
+    end
+    local det = saa * sbb - sab * sab
+    a, b = a0 + (sa * sbb - sb * sab) / det, b0 + (sb * saa - sa * sab) / det
+  end
+  -- never under the prior, at any speed up to 100 m/s, and never over 2.2 times it
+  if a < a0 then a = a0 end
+  if b < b0 then b = b0 end
+  return { math.min(a, a0 * 2.2), math.min(b, (a0 * 1.2 + b0 * 2.2)) / V2 }
+end
+
+---------------------------------------------------------------------------
 -- Building
 ---------------------------------------------------------------------------
 
@@ -124,29 +194,34 @@ end
 --   abs          true/false (otherwise from electronics.ini)
 --   roadGrip     track grip 0..1
 --   airDensity   kg/m^3
+--   protected    for a car whose data can't be read: { kind, mass, bhp, vTop (km/h), lat = { g0, k }, brk = { g0, k } }
 function M.build(src, opts)
   opts = opts or {}
   local tyres = src.ini('tyres.ini')
   local car = src.ini('car.ini')
   local susp = src.ini('suspensions.ini')
-  -- Cars whose data.acd the game can't hand to apps (some protected mods): instead of failing, build a generic
-  -- model from the defaults below (no aero, tyre friction 1.2, generic geometry and brakes). It is on the cautious
-  -- side, and the calibration in the app raises it, per speed, to what the car is seen doing (info.generic lets it
-  -- go further than for a car with data).
+  -- Cars whose data.acd the game can't hand to apps (some protected mods): grip from the kind of car and from what it
+  -- is seen doing (M.KINDS, M.fitGrip) instead of from its data.
   local generic = not tyres or not car
-  if generic then tyres, car, susp = nil, nil, nil end
+  local prot, kind = nil, nil
+  if generic then
+    tyres, car, susp = nil, nil, nil
+    prot = opts.protected or { kind = 'street' }
+    kind = M.KINDS[prot.kind] or M.KINDS.street
+  end
   local aero = not generic and src.ini('aero.ini') or nil
   local brakes = src.ini('brakes.ini')
   local elec = src.ini('electronics.ini')
   local drive = src.ini('drivetrain.ini')
   local engine = src.ini('engine.ini')
 
-  local m = { info = { generic = generic } }
+  local m = { info = { generic = generic, kind = prot and prot.kind } }
   local info = m.info
 
   -- mass
   local fuel = opts.fuel or num(car, 'FUEL', 'FUEL', 30)
   local mass = opts.mass
+  if generic and prot.mass then mass = prot.mass + 75 + fuel * 0.75 end
   if not mass or mass < 100 then mass = num(car, 'BASIC', 'TOTALMASS', 1200) + fuel * 0.75 end
   info.mass = mass
 
@@ -156,7 +231,7 @@ function M.build(src, opts)
   local suffix = compound > 0 and ('_' .. compound) or ''
   if not hasSection(tyres, 'FRONT' .. suffix) and tyres and tyres.sections then suffix = '' end
   local tf, tr = tyreAxle(tyres, 'FRONT' .. suffix), tyreAxle(tyres, 'REAR' .. suffix)
-  if generic then tf.name, tr.name = 'generic', 'generic' end
+  if generic then tf.name, tr.name = 'protected (' .. tostring(prot.kind) .. ')', 'protected' end
   info.compound = tf.name
   -- road grip, less the water on the road: a rain/wet/inter compound keeps most of its grip, slicks lose it
   local nm = (tf.name or ''):lower()
@@ -251,8 +326,7 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
   local rho = opts.airDensity or 1.225
 
   -- brakes
-  -- generic model: brakes strong enough that the tyres decide (the calibration learns the rest)
-  local brakeT = num(brakes, 'DATA', 'MAX_TORQUE', generic and 3000 or 1500)
+  local brakeT = num(brakes, 'DATA', 'MAX_TORQUE', 1500)
   local bias = clamp(opts.brakeBias or num(brakes, 'DATA', 'FRONT_SHARE', 0.6), 0.3, 0.9)
   local capF = 2 * brakeT * bias / tf.radius          -- torque is per wheel
   local capR = 2 * brakeT * (1 - bias) / tr.radius
@@ -296,7 +370,9 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
     return mu(l) * l + (r > 0 and mu(r) * r or 0)
   end
 
+  local gLat, gBrk = prot and (prot.lat or kind.lat), prot and (prot.brk or kind.brk)
   local function lateral(v)
+    if generic then return (gLat[1] + gLat[2] * v * v) * G * grip * latWet * wetSpeed(v, 1) end
     local fzF, fzR = axleLoads(v)
     local ay = 1.2 * G
     for _ = 1, 8 do
@@ -309,6 +385,7 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
   end
 
   local function braking(v)
+    if generic then return (gBrk[1] + gBrk[2] * v * v) * G * grip * wetSpeed(v, 0.5) end
     local fzF0, fzR0, drag = axleLoads(v)
     local ax = 1.0 * G
     for _ = 1, 8 do
@@ -330,6 +407,14 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
   end
 
   local function accel(v)
+    if generic then
+      -- power over speed, up to what two driven tyres put down, less a drag that stops it at the top speed
+      local vt = (prot.vTop or kind.vTop) / 3.6
+      local trac = 0.55 * gLat[1] * G * grip
+      if not prot.bhp then return trac * (1 - (v / vt) ^ 2) end
+      local p = prot.bhp * 745.7 * 0.85 / mass
+      return math.min(trac, p / math.max(v, 1)) - p / vt * (v / vt) ^ 2
+    end
     local fzF0, fzR0, drag = axleLoads(v)
     local fDrive = 0
     if power and #gears > 0 then
@@ -443,8 +528,9 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
   m.brake = function(v) return lookup(BRK, v) end
   m.accel = function(v) return math.max(0.2, lookup(ACC, v)) end
 
-  info.muF = tf.muY(mass * G * cg / 2)
-  info.muR = tr.muY(mass * G * (1 - cg) / 2)
+  if generic then info.latFit, info.brkFit = gLat, gBrk end
+  info.muF = generic and gLat[1] or tf.muY(mass * G * cg / 2)
+  info.muR = generic and gLat[1] or tr.muY(mass * G * (1 - cg) / 2)
   return m
 end
 

@@ -126,7 +126,7 @@ On a dry road none of this applies.
 
 The car's data is always used and learning is always on: if it doesn't learn a corner, it is because you aren't beating it (or there are other cars on track).
 
-**Margins** (in Setup > Car): 1.00 = on the limit. If it warns too late, lower the margin; too early, raise it.
+**Margins** (in Setup > Car): 1.00 = the limit the car's data gives. If it warns too late, lower the margin; too early, raise it.
 
 </details>
 

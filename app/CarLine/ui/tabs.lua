@@ -37,7 +37,7 @@ local function choiceButton(label, selected, w)
 end
 
 -- How close to the limit the line asks you to drive: both margins at once. The separate ones are in Setup > Car.
-local PACE = { { 'Cautious', 0.90, 0.88 }, { 'Normal', 0.95, 0.95 }, { 'Aggressive', 1.00, 1.00 } }
+local PACE = { { 'Cautious', 0.95, 0.95 }, { 'Normal', 1.00, 1.00 }, { 'Aggressive', 1.08, 1.06 } }
 local function pace()
   ui.text('Braking and corner speed')
   local bw = math.floor((availW() - 8 * (#PACE - 1)) / #PACE)
@@ -85,7 +85,8 @@ local function tabDrive()
   lineStatus()
   if St.model and St.model.info.generic then
     ui.textColored('Car data protected: learning from your driving', C.orange)
-    hint('Starts cautious and gets faster as you push.')
+    local v = 150 / 3.6
+    hint(string.format('Now %.2f g in corners and %.2f g braking at 150 km/h. It rises as you push.', St.model.lat(v) / 9.81, St.model.brake(v) / 9.81))
   end
   if S.hideGameLine and PAL.idealOn then ui.textColored("The game's own ideal line is on: press I", C.orange) end
   if S.soloOnly and (PAL.trafficN or 0) > 0 then hint('Other cars on track: not learning speed right now') end
@@ -231,9 +232,9 @@ local function colors()
 end
 
 local function tuning()
-  slider('safety', 'Corner margin', 0.80, 1.00, '%.2f', 'profile')
-  slider('brakeSafety', 'Braking margin', 0.80, 1.00, '%.2f', 'profile')
-  hint('1.00 = on the limit. Warns too late: lower it. Too early: raise it.')
+  slider('safety', 'Corner margin', 0.80, 1.15, '%.2f', 'profile')
+  slider('brakeSafety', 'Braking margin', 0.80, 1.15, '%.2f', 'profile')
+  hint('1.00 = the limit the car data gives. Warns too late: lower it. Too early: raise it.')
   offY(4)
   if St.model then
     slider('gripMult', 'Grip', 0.70, 1.30, 'x%.2f', 'profile')

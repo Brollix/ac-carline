@@ -69,7 +69,7 @@ TABS
   learned to take faster, and (closed) each corner, reset and the map.
 - Setup: hide the line in replays, turn off the game's ideal line, learn
   speed only when alone on track, fastest line for this car. Closed: car
-  margins and grip (1.00 = on the limit; warns too late -> lower it, too
+  margins and grip (1.00 = the data's limit; warns too late -> lower it, too
   early -> raise it), wet road, diagnostics.
 - About: version, author, Discord for feedback, and the GitHub page (newest version, issues, contributions).
 

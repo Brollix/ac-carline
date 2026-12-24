@@ -27,8 +27,8 @@ Cfg.S = ac.storage({
   gripG = 1.50,       -- manual: mechanical lateral grip (g)
   brakeG = 1.40,      -- manual: mechanical braking (g)
   aero = 1.00,        -- manual: downforce multiplier
-  safety = 0.95,      -- corner speed margin (1.00 = on the limit)
-  brakeSafety = 0.95, -- braking margin (1.00 = braking at the limit)
+  safety = 1.00,      -- corner speed margin (1.00 = on the limit)
+  brakeSafety = 1.00, -- braking margin (1.00 = braking at the limit)
   ahead = 1500,       -- metres of line ahead
   behind = 10,        -- metres of line behind
   height = 0.06,      -- height above the asphalt (m)
@@ -52,11 +52,20 @@ Cfg.S = ac.storage({
   hideGameLine = true, -- turn off the game's own ideal line (it overlaps ours)
   soloOnly = true,    -- learn speed from your passes only when no other car is on track (the line keeps learning)
   probe = false,      -- log the physics surface across the track every 30 m to probe.log (Diagnostics)
+  pace2 = false,      -- the old default margins (0.95) were moved to the new ones (see below)
   configSeen = false, -- the CarLine window (all the settings) has been opened once: the HUD stops pointing at it
   edgeLog = false,    -- wet edge test: log tyre slip by distance to the track edge to wetedge_*.log (Diagnostics)
   fallSpeed = 10,     -- rise/fall animation speed
   page = 1,
 })
+
+-- 0.95 was the default up to 0.8.0 and too cautious: cars were measured cornering 11-22% harder than their data says
+if not Cfg.S.pace2 then
+  Cfg.S.pace2 = true
+  if math.abs(Cfg.S.safety - 0.95) < 0.001 and math.abs(Cfg.S.brakeSafety - 0.95) < 0.001 then
+    Cfg.S.safety, Cfg.S.brakeSafety = 1.00, 1.00
+  end
+end
 
 -- Constants shared by several modules
 Cfg.STEP = 2.0          -- metres between line points

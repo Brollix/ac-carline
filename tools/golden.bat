@@ -27,7 +27,7 @@ if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%GOLD%" mkdir "%GOLD%"
 del /q "%OUT%\*" 2>nul
 
-rem the seven scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
+rem the ten scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
 set "CARLINE_MARKS="
 set "CARLINE_WET="
 set "CARLINE_WET_LATER="
@@ -62,6 +62,14 @@ set "CARLINE_LIFT="
 set CARLINE_CRASH=1
 call :launch crash ks_mazda_miata
 set "CARLINE_CRASH="
+set CARLINE_PROTECTED=1
+call :launch protected ks_mazda_miata
+set "CARLINE_PROTECTED="
+set CARLINE_WORKER=1
+call :launch worker ks_mazda_miata
+set CARLINE_WORKER=dead
+call :launch workerdead ks_mazda_miata
+set "CARLINE_WORKER="
 
 :wait
 if not exist "%OUT%\solo.done" goto :sleep
@@ -71,6 +79,9 @@ if not exist "%OUT%\probe.done" goto :sleep
 if not exist "%OUT%\bank.done" goto :sleep
 if not exist "%OUT%\lift.done" goto :sleep
 if not exist "%OUT%\crash.done" goto :sleep
+if not exist "%OUT%\protected.done" goto :sleep
+if not exist "%OUT%\worker.done" goto :sleep
+if not exist "%OUT%\workerdead.done" goto :sleep
 goto :compare
 :sleep
 ping -n 3 127.0.0.1 >nul
@@ -78,7 +89,7 @@ goto :wait
 
 :compare
 set "BAD=0"
-for %%n in (solo car2 wet probe bank lift crash) do (
+for %%n in (solo car2 wet probe bank lift crash protected worker workerdead) do (
     if /i "%~1"=="update" (
         copy /y "%OUT%\%%n.txt" "%GOLD%\%%n.txt" >nul
         echo saved     %%n
@@ -87,7 +98,7 @@ for %%n in (solo car2 wet probe bank lift crash) do (
     )
 )
 rem a smoke run that died with an error is not "same" either: it shows because the OK line is missing
-for %%n in (solo car2 wet probe bank lift crash) do (
+for %%n in (solo car2 wet probe bank lift crash protected worker workerdead) do (
     findstr /b /c:"OK  " "%OUT%\%%n.txt" >nul || (echo FAILED    %%n: no OK line, see %OUT%\%%n.txt & set "BAD=1")
 )
 exit /b %BAD%

@@ -89,6 +89,12 @@ _G.ac = {
   INIConfig = { carData = function(_, name) return parseIni(readFile(name), readFile) end },
   DataLUT11 = { carData = function(_, name) return parseLut(readFile(name)) end },
 }
+-- CARLINE_PROTECTED=1: a car whose data.acd can't be read, described as a GT3 by its ui_car.json
+local PROTECTED = os.getenv and os.getenv('CARLINE_PROTECTED') == '1'
+if PROTECTED then
+  ac.INIConfig = { carData = function() return nil end }
+  ac.DataLUT11 = { carData = function() return nil end }
+end
 -- CARLINE_BANK=<metres> makes the fake road wavy across z, so the line has banking to follow: the surface is at
 -- y = BANK * sin(0.04 * z), a slope of up to 0.04 * BANK per metre (the app reads it with rays 1.5 m to each side
 -- of every point; BANK=3 gives 0.12). A plain tilted plane would leave the rays' reach a few metres in, and a
@@ -100,6 +106,48 @@ _G.physics = { raycastTrack = function(origin)
   if BANK == 0 then return -1 end
   return origin.y - roadY(origin.z)
 end }
+-- CARLINE_WORKER=1: a fake background worker for the speed profile (a coroutine with the memory it shares with the app, a
+-- step per frame). The line must end up as without it. CARLINE_WORKER=dead: it starts and never answers.
+local WORKER = os.getenv and os.getenv('CARLINE_WORKER')
+local workerStep = nil
+if WORKER then
+  local item = setmetatable({}, { __index = function(_, k)
+    return function(a, n) return k == 'array' and { array = n } or k == 'key' and { key = a } or 0 end
+  end })
+  local mems = {}
+  ac.StructItem = item
+  ac.connect = function(layout)
+    local key = layout[1].key
+    if not mems[key] then
+      local mem = {}
+      for k, x in pairs(layout) do
+        if k ~= 1 then
+          mem[k] = x
+          if type(x) == 'table' then
+            local arr = {}
+            for i = 0, x.array - 1 do arr[i] = 0 end
+            mem[k] = setmetatable(arr, { __newindex = function(_, i) error('shared memory: index ' .. tostring(i) .. ' outside ' .. k) end })
+          end
+        end
+      end
+      mems[key] = setmetatable(mem, { __newindex = function(_, k) error('shared memory: no field ' .. tostring(k)) end })
+    end
+    return mems[key]
+  end
+  ac.startBackgroundWorker = function(name, input, callback)
+    if name ~= 'profileworker' then callback('not in this test') return end
+    local co = coroutine.create(function()
+      worker = { input = input }
+      os.sleep = function() coroutine.yield() end
+      dofile(__appDir .. '/profileworker.lua')
+    end)
+    workerStep = function()
+      if WORKER == 'dead' and ac.connect(require('profile').layout(input.N, input.top)).req > 0 then return end
+      local ok, err = coroutine.resume(co)
+      if not ok then error('profile worker: ' .. tostring(err)) end
+    end
+  end
+end
 local circles = 0   -- brake markers drawn this frame
 local bankQuads, bankCapture = {}, false
 _G.render = setmetatable({ quad = function(a, b)
@@ -126,7 +174,11 @@ _G.io = { save = function(path, text)
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
   if tostring(path):find('probe.log') then _G.__probeLog = text end
   if tostring(path):find('wetedge_') then _G.__edgeLog = text end
-  return true end, load = function() return nil end, open = function() return nil end }
+  return true end, load = function(path)
+    if PROTECTED and tostring(path):find('ui_car.json', 1, true) then
+      return '{ "name": "Smoke GT3", "class": "race", "year": 2023, "tags": ["GT3"], "specs": { "bhp": "550 bhp", "weight": "1,300kg", "topspeed": "280+km/h" } }'
+    end
+    return nil end, open = function() return nil end }
 _G.script = {}
 _G.__dirname = '.'
 _G.__carlineBudget = 1e9    -- optimizer runs to the end in one frame
@@ -158,8 +210,8 @@ end
 -- anything else that leaks (a name left behind when moving code, a typo) stops the run with the name and the line.
 -- The __ names are the smoke test's own optional outputs.
 do
-  local writable = { windowMain = true, windowHud = true, draw3D = true }
-  local optional = { __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true, __paths = true }
+  local writable = { worker = true, windowMain = true, windowHud = true, draw3D = true }
+  local optional = { __carlineNoWorker = true, __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true, __paths = true }
   setmetatable(_G, {
     __index = function(_, k)
       if optional[k] then return nil end
@@ -194,6 +246,7 @@ local maxMarks = 0
 local function frame()
   vclock = vclock + dt
   script.update(dt)
+  if workerStep then workerStep() end
   circles = 0
   draw3D()
   maxMarks = math.max(maxMarks, circles)
@@ -253,15 +306,34 @@ for f = 1, 1500 do
     d = d - seg.len
   end
   if rr then
-    local vmax = math.sqrt(rr * 1.4 * 9.81)
+    -- the protected car is driven harder than it starts: its grip has to be learned
+    local vmax = math.sqrt(rr * (PROTECTED and 1.8 or 1.4) * 9.81)
     if v > vmax then v = vmax end
     car.acceleration = vec3(v * v / rr / 9.81, 0, 0)
+    if PROTECTED and laps == 1 and f % 40 == 0 then car.acceleration = vec3(6, 0, 0) end      -- a kerb now and then
   else
     car.acceleration = vec3(0, 0, 0)
   end
   if v > 80 then v = 80 end
 end
 bankCapture = false
+
+if PROTECTED then
+  local log = tostring(__carlineLog)
+  if not log:find('starts as "gt3", corners 1.41 g', 1, true) then error('protected car: not started as a GT3') end
+  -- the fake driver holds up to 1.8 g (1.86 g at full grip): learned from there, and never past it because of the kerbs
+  local St = require('cl_state')
+  local lat, vt = St.model.lat(25) / 9.81, St.model.vTop * 3.6
+  print(string.format('    protected car: %.2f g at 90 km/h, top speed %.0f km/h', lat, vt))
+  if lat < 1.5 or lat > 1.95 then error('protected car: grip out of range') end
+  if math.abs(vt - 280) > 10 then error('protected car: top speed out of range') end
+end
+
+if WORKER then
+  local log = tostring(__carlineLog)
+  local want = WORKER == 'dead' and 'speed profile worker: no answer, using the main thread' or 'speed profile computed on another CPU core'
+  if not log:find(want, 1, true) then error('worker: not in the log: ' .. want) end
+end
 
 -- Smoothing slider: once it is still, the line is tuned again with the new value and saved with it
 do

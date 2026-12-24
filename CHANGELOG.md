@@ -14,7 +14,10 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | A pass is no longer counted twice when the line on the road was older than what had been learned, or when the car model had risen from the same g-forces (a corner could end up faster than anything the car had done) |
 | Replay | The line is hidden in replays (Setup tab to change it), and nothing is learned from them |
 | Window | Reordered: Drive has only what you change while driving, with Cautious / Normal / Aggressive for braking and corner speed; the new Setup tab has the rest |
-| Car model | Cars whose data the game can't hand to apps (some protected `data.acd`, #2) get a generic model instead of none: cautious at first, then raised per speed to what the car is seen doing (up to x2.2). The Drive tab shows "Car data protected: learning from your driving". Not yet tested with a real protected car. |
+| Car model | Cars whose data the game can't hand to apps (protected `data.acd`, #2) get a model of their own instead of none. It starts from the kind of car (formula, GT3, GT4, street..., from its public description), and then learns tyre grip and downforce separately from what the car is seen doing, so one corner teaches all of them. Against 29 sessions with 7 protected GT3 cars, it starts about 16% low in corners and ends about right. Not yet driven in the game with a protected car |
+| Pace | Less cautious by default: **Normal** is now the limit the car's data gives (it was 0.95 of it; cars were measured cornering 11-22% harder than their data says) and **Aggressive** goes over it. The old default is **Cautious**. Saved default margins move to the new Normal |
+| Learning | What a car does over its data also counts, by half, at speeds it has not been seen at yet |
+| Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---
 
