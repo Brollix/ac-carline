@@ -32,5 +32,6 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 745, most brake ma
     log: [gear] C3: marker 2 (line apex 87 km/h, 6170 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [gear] C4: marker 2 (line apex 87 km/h, 6175 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [gear] C3: marker 2 (line apex 87 km/h, 6175 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
+    log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 62.613 s (AI line 65.553 s)
     log: [info] line tuned (main thread) in <time>: lap 62.353 s, 78 control points

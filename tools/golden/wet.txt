@@ -76,5 +76,6 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 765, most brake ma
     log: [info] slip on a wet road at 91 km/h (tyre slip 1.57): live grip x1.25 [1145]
     log: [gear] C2: marker 2 (line apex 87 km/h, 6218 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm)
     log: [info] Line updated: C1 +21 km/h
+    log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 62.023 s (AI line 64.361 s)
     log: [info] line tuned (main thread) in <time>: lap 61.782 s, 78 control points

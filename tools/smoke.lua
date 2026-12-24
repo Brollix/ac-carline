@@ -335,6 +335,23 @@ if WORKER then
   if not log:find(want, 1, true) then error('worker: not in the log: ' .. want) end
 end
 
+-- Your own line: one like the line it replaces is kept, one with an S in it is not used
+do
+  local St2 = require('cl_state')
+  local c = St2.CORN[1]
+  local own, start, use = c.own, c.ownStart, c.useOwn
+  local function try(f)
+    c.own, c.ownStart, c.useOwn = {}, -20, true
+    for t = 1, 41 do c.own[t] = f(t) end
+    St2.hooks.applyLines()
+    return c.useOwn
+  end
+  if not try(function() return 0.02 end) then error('own line: a good one was rejected') end
+  if try(function(t) return t > 20 and 1.5 or -0.7 end) then error('own line: one with an S was used') end
+  c.own, c.ownStart, c.useOwn = own, start, use
+  St2.hooks.applyLines()
+end
+
 -- Smoothing slider: once it is still, the line is tuned again with the new value and saved with it
 do
   storage.smooth = 0.8

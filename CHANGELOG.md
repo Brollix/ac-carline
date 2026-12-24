@@ -17,6 +17,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Car model | Cars whose data the game can't hand to apps (protected `data.acd`, #2) get a model of their own instead of none. It starts from the kind of car (formula, GT3, GT4, street..., from its public description), and then learns tyre grip and downforce separately from what the car is seen doing, so one corner teaches all of them. Against 29 sessions with 7 protected GT3 cars, it starts about 16% low in corners and ends about right. Not yet driven in the game with a protected car |
 | Pace | Less cautious by default: **Normal** is now the limit the car's data gives (it was 0.95 of it; cars were measured cornering 11-22% harder than their data says) and **Aggressive** goes over it. The old default is **Cautious**. Saved default margins move to the new Normal |
 | Learning | What a car does over its data also counts, by half, at speeds it has not been seen at yet |
+| Learning | Your own trajectory no longer replaces the line where joining it would make the corner slower (at fn_imola C6, a flat-out kink, it bent the line into an S and asked for 177 km/h instead of 252). Lines already learned that way are dropped when they load |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

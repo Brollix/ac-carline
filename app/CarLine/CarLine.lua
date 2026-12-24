@@ -1660,6 +1660,24 @@ local function curvature(pts, out)
   end
 end
 
+-- Can your own line in corner c be driven as fast as the line it replaces? Joining it to the rest of the line can bend
+-- it: at fn_imola's C6, a flat-out kink, a pass 1.5 m to the side won by milliseconds in a stretch of 1 s, and the S
+-- that brought the line there and back asked for 177 km/h instead of 252. Fine if it is no more curved than the other
+-- line, or if the car's grip holds it at the other line's slowest speed there.
+function PAL.ownLineFits(c)
+  local n = #c.own
+  local kOwn, kBase, v, need = 0, 0, math.huge, 0
+  local extra = math.floor(20 / STEP)
+  for t = 1 - extra, n + extra do
+    local i = idx(c.m + c.ownStart + t - 1)
+    kOwn, kBase = math.max(kOwn, K[i] or 0), math.max(kBase, KA[i] or 0)
+    need = math.max(need, (K[i] or 0) / (GM[i] or 1))
+    v = math.min(v, VPA[i] or 0)
+  end
+  if kOwn <= kBase * 1.04 then return true end
+  return v > 1 and need * v * v * 0.96 <= latAcc(v)
+end
+
 -- Builds the drawn line: AI line, replaced by your own line in corners where it won
 applyLines = function()
   for i = 1, St.N do OFF[i] = 0 end
@@ -1687,6 +1705,14 @@ applyLines = function()
   end
   for i = 1, St.N do D[i] = math.max(0.1, (PE[idx(i + 1)] - PE[i]):length()) end
   curvature(PE, K)
+  local dropped = false
+  for _, c in ipairs(St.CORN) do
+    if c.useOwn and c.own and not PAL.ownLineFits(c) then
+      c.useOwn, dropped = false, true
+      Log.write('info', string.format('C%d: your line is not used, it would make the corner slower', c.id))
+    end
+  end
+  if dropped then return applyLines() end
   buildGeometry()
 end
 
