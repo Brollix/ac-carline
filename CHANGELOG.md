@@ -20,6 +20,11 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | Your own trajectory no longer replaces the line where joining it would make the corner slower (at fn_imola C6, a flat-out kink, it bent the line into an S and asked for 177 km/h instead of 252). Lines already learned that way are dropped when they load |
 | Learning | A car's grip and braking over its data are only believed when seen twice, and without what the banking, a compression or a slope add. It used to keep the single highest reading ever: a GT3 had +26% grip at 80-100 km/h, and a line 12% too fast there. What cars with readable data had learned that way starts again |
 | Car model | Downforce and drag come from the car's file, as before. If the file can't be read or gives a drag no car has (RSS Ferrari 296 GT3: no downforce and 432 km/h of top speed), they are taken from what the game reports after 4 s of driving fast and straight, checked against the load on the tyres. `carline.log` shows both. Not yet tried in the game |
+| Line | No more swerve at the start/finish line (fn_imola: the line opened up to 5.7 m on the straight). The step between the last point of the track and the first was not as long as the others, and the line was computed as if it were. The line of every track is computed again once |
+| Learning | Braking counts more than corner speed: the braking point is learned at once, the corner speed 40% of the way per pass |
+| Learning | Your own trajectory is copied much less: only in a real corner (never on a straight or a flat-out kink), and only if you were at least 1% faster in two passes, with the same speed or more and less sideways force than on the app's line |
+| Line | **Lock the line** (Drive tab): the shape stays as it is, braking and speed keep learning |
+| Line | **Recompute the line** and the Smoothing slider now drop what was copied from your trajectory; the speeds learned stay |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

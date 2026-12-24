@@ -189,6 +189,7 @@ _G.io = { save = function(path, text)
   _G.__paths = _G.__paths or {}
   _G.__paths[#_G.__paths + 1] = tostring(path)
   if tostring(path):find('line_') then _G.__savedLine = text end
+  if tostring(path):find('learn_') then _G.__learnText = text end
   if tostring(path):find('carline.log') then _G.__carlineLog = text end
   if tostring(path):find('probe.log') then _G.__probeLog = text end
   if tostring(path):find('wetedge_') then _G.__edgeLog = text end
@@ -196,6 +197,7 @@ _G.io = { save = function(path, text)
     if PROTECTED and tostring(path):find('ui_car.json', 1, true) then
       return '{ "name": "Smoke GT3", "class": "race", "year": 2023, "tags": ["GT3"], "specs": { "bhp": "550 bhp", "weight": "1,300kg", "topspeed": "280+km/h" } }'
     end
+    if rawget(_G, '__serveLearn') and tostring(path):find('learn_') then return _G.__learnText end
     return nil end, open = function() return nil end }
 _G.script = {}
 _G.__dirname = '.'
@@ -229,7 +231,7 @@ end
 -- The __ names are the smoke test's own optional outputs.
 do
   local writable = { worker = true, windowMain = true, windowHud = true, draw3D = true }
-  local optional = { __carlineNoWorker = true, __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true, __paths = true }
+  local optional = { __carlineNoWorker = true, __serveLearn = true, __learnText = true, __savedLine = true, __probeLog = true, __edgeLog = true, __carlineLog = true, __paths = true }
   setmetatable(_G, {
     __index = function(_, k)
       if optional[k] then return nil end
@@ -394,7 +396,8 @@ end
 -- Your own line: one like the line it replaces is kept, one with an S in it is not used
 do
   local St2 = require('cl_state')
-  local c = St2.CORN[1]
+  local c
+  for _, x in ipairs(St2.CORN) do if not c and St2.hooks.gripLimited(x) then c = x end end
   local own, start, use = c.own, c.ownStart, c.useOwn
   local function try(f)
     c.own, c.ownStart, c.useOwn = {}, -20, true
@@ -406,6 +409,66 @@ do
   if try(function(t) return t > 20 and 1.5 or -0.7 end) then error('own line: one with an S was used') end
   c.own, c.ownStart, c.useOwn = own, start, use
   St2.hooks.applyLines()
+end
+
+-- The step across the start/finish line is evened out, whether it was short, long or overlapping
+for _, last in ipairs({ -1.5, 0.4, 3.6 }) do
+  local n, R = 400, 200
+  local x, y, z = {}, {}, {}
+  local total = 2 * math.pi * R
+  for i = 1, n do
+    local a = (i - 1) * (total - last) / (n - 1) / R
+    x[i], y[i], z[i] = R * math.cos(a), 0, R * math.sin(a)
+  end
+  if not require('lineopt').evenSeam(x, y, z, n) then error('seam: not evened out for ' .. last) end
+  for i = 1, n do
+    local j = i % n + 1
+    local d = math.sqrt((x[j] - x[i]) ^ 2 + (z[j] - z[i]) ^ 2)
+    if math.abs(d - total / n) > 0.15 then error(string.format('seam: a step of %.2f m at %d (last %.1f)', d, i, last)) end
+    if math.abs(math.sqrt(x[i] ^ 2 + z[i] ^ 2) - R) > 0.05 then error('seam: point off the track line') end
+  end
+end
+
+-- Your own line is taken after two clearly faster passes in a real corner, never with the line locked nor where the car
+-- is flat out; making the line again drops it and keeps the speeds learned
+do
+  local St2 = require('cl_state')
+  local c
+  for _, x in ipairs(St2.CORN) do if not c and St2.hooks.gripLimited(x) then c = x end end
+  local keep = { c.own, c.ownStart, c.useOwn, c.aiBestT, c.ownT, c.ownSeen }
+  local function pass(gain, g, v)
+    St2.hooks.judgeLine(c, { maxDev = 0, t = 1e6, rec = {}, latG = 1, minV = 20 })       -- fills in c.aiVirtT
+    c.aiBestT = c.aiVirtT
+    St2.hooks.judgeLine(c, { maxDev = 2, t = c.aiVirtT * (1 - gain), latG = g or 0.95, minV = v or 21, rec = setmetatable({}, { __index = function() return 0.02 end }) })
+    return c.useOwn
+  end
+  local function clear() c.own, c.useOwn, c.ownT, c.ownSeen = nil, false, 0, nil end
+  clear()
+  if pass(0.005) or pass(0.005) or c.ownSeen then error('own line: taken for a tiny gain') end
+  if pass(0.03) then error('own line: taken after one pass') end
+  if not pass(0.03) then error('own line: not taken after two faster passes') end
+  clear()
+  if pass(0.03, 1) or pass(0.03, 1) then error('own line: taken with no less sideways force') end
+  if pass(0.03, 0.9, 18) or pass(0.03, 0.9, 18) then error('own line: taken from a slower corner') end
+  clear()
+  storage.lockLine = true
+  if pass(0.03) or pass(0.03) then error('own line: taken with the line locked') end
+  storage.lockLine = false
+  local flat = St2.VPA[c.m]
+  St2.VPA[c.m] = 1
+  if pass(0.03) or pass(0.03) then error('own line: taken where the car is flat out') end
+  St2.VPA[c.m] = flat
+  pass(0.03)
+  if not pass(0.03) then error('own line: not taken (2)') end
+  local m0, mult = c.m, c.mult
+  __serveLearn = true
+  St2.hooks.startOptimizer(true)
+  for _ = 1, 30 do frame() end
+  __serveLearn = nil
+  for _, d in ipairs(St2.CORN) do
+    if d.useOwn or d.own then error('own line: still there after making the line again') end
+    if d.m == m0 and d.mult < mult - 0.001 then error('recompute: the learned speed was lost') end
+  end
 end
 
 -- Smoothing slider: once it is still, the line is tuned again with the new value and saved with it

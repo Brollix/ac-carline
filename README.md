@@ -116,10 +116,10 @@ On a dry road none of this applies.
 
 | Tab | What's in it |
 |---|---|
-| **Drive** | What you change while driving: show the line, brake point marker, how hard it asks you to brake and corner (**Cautious**, **Normal**, **Aggressive**), **Smoothing** (low: the fastest line; high: a cleaner, rounder one, a little slower), the state of the line, and what the colours mean |
+| **Drive** | What you change while driving: show the line, brake point marker, how hard it asks you to brake and corner (**Cautious**, **Normal**, **Aggressive**), **Smoothing** (low: the fastest line; high: a cleaner, rounder one, a little slower), **Lock the line** (it keeps its shape and only learns speed and braking), the state of the line, and what the colours mean |
 | **Look** | Line style (Chevrons, Arrows, Blocks, Line), distance ahead, brightness and the four colours (click a swatch for a colour picker). Closed: shape and size, night (with **Preview night**), and the brake marker (how many at once, size, position, gear number, fade, preview) |
 | **Laps** | Ideal lap time, your best and the gap, sector times, how many corners it learned to take faster, and a closed section with each corner, reset and the track map |
-| **Setup** | Hide the line in replays, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with **Recompute the line**. Closed: car margins and grip, wet road, diagnostics |
+| **Setup** | Hide the line in replays, turn off the game's ideal line, **Learn speed only when alone on track**, fastest line for this car with **Recompute the line** (drops what it copied from your trajectory, keeps the speeds learned). Closed: car margins and grip, wet road, diagnostics |
 | **About** | Version, author, Discord for feedback, and the GitHub page (newest version, issues, contributions) |
 
 <p align="center"><img src="docs/images/laps-tab.png" width="340" alt="The Laps tab: ideal lap, your best, what it learned per corner and the track map"></p>

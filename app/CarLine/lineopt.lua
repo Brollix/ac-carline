@@ -46,6 +46,44 @@ M.SMOOTH = 30
 M.BACK = 400        -- m of track before a change whose speeds are recomputed (braking reaches back)
 M.FWD = 900         -- m after it (acceleration reaches further)
 
+-- Where the track's own line ends and starts again, the step between the last point and the first isn't the same as the
+-- others (the game's progress runs over a different length). Everything here takes the points as evenly spaced, so
+-- that step bent the line there. x, y, z (1..N) are spread evenly over M.SEAM points on each side; the rest stay.
+M.SEAM = 40
+function M.evenSeam(x, y, z, N)
+  local W = M.SEAM
+  if N < 6 * W then return false end
+  local function at(k) return (k - 1) % N + 1 end
+  local function gap(a, b) return math.sqrt((x[b] - x[a]) ^ 2 + (z[b] - z[a]) ^ 2) end
+  local step = gap(N - 2 * W, N - W) / W
+  local list = {}
+  for k = N - W, N do list[#list + 1] = k end
+  -- points of the end that already reached the start
+  local ux, uz = x[3] - x[1], z[3] - z[1]
+  local ul = math.max(1e-6, math.sqrt(ux * ux + uz * uz))
+  while #list > 2 do
+    local e = list[#list]
+    if ((x[1] - x[e]) * ux + (z[1] - z[e]) * uz) / ul >= 0.3 * step then break end
+    list[#list] = nil
+  end
+  if #list == W + 1 and math.abs(gap(N, 1) - step) < 0.02 * step then return false end
+  for k = 1, W + 1 do list[#list + 1] = k end
+  local s = { 0 }
+  for q = 2, #list do s[q] = s[q - 1] + gap(list[q - 1], list[q]) end
+  local total, n, q, new = s[#s], 2 * W + 1, 1, {}
+  for k = 1, n - 1 do
+    local t = total * k / n
+    while s[q + 1] < t do q = q + 1 end
+    local a, b, f = list[q], list[q + 1], (t - s[q]) / math.max(1e-9, s[q + 1] - s[q])
+    new[k] = { x[a] + (x[b] - x[a]) * f, y[a] + (y[b] - y[a]) * f, z[a] + (z[b] - z[a]) * f }
+  end
+  for k = 1, n - 1 do
+    local j = at(N - W + k)
+    x[j], y[j], z[j] = new[k][1], new[k][2], new[k][3]
+  end
+  return true
+end
+
 function M.run(inp, mode, n0, report, o)
   report = report or function() end
   o = o or {}
@@ -182,24 +220,29 @@ function M.run(inp, mode, n0, report, o)
   --    matches its neighbours'). Coarse to fine: first every 16th point (long arcs settle in a few
   --    cheap passes), then the points in between are filled in and refined, down to every point.
   if mode == 'smooth' then
+    -- The points of a level are spread evenly over the lap. Taking every 16th left whatever remained between the last
+    -- one and the first (2 points out of 16 at fn_imola), and as the smoothing takes them as evenly spaced, the line
+    -- was bent there: up to 4 m to the side on the start/finish straight.
     local sub = {}
     for li, r in ipairs(M.LEVELS) do
-      local m = 0
-      for i = 1, N, r do m = m + 1 sub[m] = i end
+      local m, prev = max(5, floor(N / r + 0.5)), sub
+      if m > N then m = N end
+      sub = {}
+      for k = 1, m do sub[k] = floor((k - 1) * N / m) + 1 end
       if li > 1 then
-        -- fill the new points linearly from the previous level's points
-        local pr = M.LEVELS[li - 1]
+        -- fill in the new points linearly between the previous level's
+        local mp, q = #prev, 1
         for k = 1, m do
           local i = sub[k]
-          local off = (i - 1) % pr
-          if off ~= 0 then
-            local a = i - off
-            local b = a + pr > N and 1 or a + pr
-            local f = off / ((b == 1 and N + 1 or b) - a)
+          while q < mp and prev[q + 1] <= i do q = q + 1 end
+          local a, b = prev[q], prev[q + 1] or prev[1]
+          if i ~= a then
+            local f = (i - a) / ((q < mp and b or N + 1) - a)
             n[i] = clampN(i, n[a] + (n[b] - n[a]) * f)
           end
         end
       end
+      local m = m
       local function sidx(k) return sub[((k - 1) % m) + 1] end
       for _ = 1, math.ceil(M.LEVEL_ITERS[li] * (o.iters or M.ITERS) / M.ITERS) do
         for k = 1, m do

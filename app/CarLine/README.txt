@@ -62,7 +62,8 @@ READING THE LINE
 TABS
 - Drive: show the line, brake point marker, how hard it asks you to brake
   and corner (Cautious, Normal, Aggressive), Smoothing (low: fastest line,
-  high: cleaner and rounder line, a little slower) and what the colours mean.
+  high: cleaner and rounder line, a little slower), Lock the line (keeps its
+  shape, only learns speed and braking) and what the colours mean.
 - Look: line style, distance ahead, brightness and colours. Closed: shape
   and size, night, and the brake marker.
 - Laps: ideal lap time against your best, sector times, how many corners it

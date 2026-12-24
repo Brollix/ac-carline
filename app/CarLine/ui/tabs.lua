@@ -82,6 +82,7 @@ local function tabDrive()
     ui.text('Line smoothness')
     slider('smooth', 'Smoothing', 0, 1, '%.2f', nil, 'Low: the fastest line, with more small changes. High: a cleaner, rounder line, a little slower. The line is tuned again shortly after you let go.')
   end
+  toggle('lockLine', 'Lock the line', 'The line keeps its shape and only learns speed and braking. Off: in a corner where you are faster on your own line twice, it takes yours.')
   lineStatus()
   if St.model and St.model.info.generic then
     ui.textColored('Car data protected: learning from your driving', C.orange)
@@ -370,6 +371,7 @@ local function tabSetup()
   tip("Off: the line the track's AI drives.")
   if S.optimal and opt.line and opt.hasSides and not opt.running then
     if ui.button('Recompute the line') then startOptimizer(true) end
+    tip('Makes the line again from zero, without what it took from your driving. The speeds learned stay.')
   end
   offY(4)
   section('Car: margins and grip', false, tuning)

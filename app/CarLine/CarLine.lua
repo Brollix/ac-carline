@@ -1067,9 +1067,10 @@ local function resetCorners()
   St.bestLapMs = 0
 end
 
+-- Your own lines are offsets from the line they were driven on: a line made again starts without them
 local function resetLines()
   for _, c in ipairs(St.CORN) do
-    c.ownT, c.useOwn, c.own, c.ownStart = 0, false, nil, 0
+    c.ownT, c.useOwn, c.own, c.ownStart, c.ownSeen, c.aiG = 0, false, nil, 0, nil, nil
   end
 end
 
@@ -1081,6 +1082,11 @@ local function loadLearning(suffix)
   end
   resetCorners()
   local ok = deserialize(text)
+  if PAL.dropOwn and St.saveKey:find('_opt', 1, true) then
+    PAL.dropOwn = nil
+    resetLines()
+    if ok then saveLearning() end
+  end
   applyGM()
   applyLines()
   computeProfile()
@@ -1282,18 +1288,37 @@ end
 
 -- Decide whether your line replaces the AI line in this corner (or goes back to AI).
 -- Your line only wins if a clean pass beats BOTH the AI line's virtual time at the
--- limit AND your own best real time while following the AI line.
+-- limit AND your own best real time while following the AI line, by 1% and in two passes: one pass can be faster just
+-- because it came in faster. And only where the grip limits the car (PAL.gripLimited): on a straight or a flat-out kink
+-- the time comes from the exit of the corner before, not from where you drive, and the line picked up zig-zags there.
+-- It also has to carry at least the same speed with LESS sideways force than your best pass on the app's line: that is
+-- what a wider, rounder path looks like. Less force alone isn't enough, driving slower gives that too.
+-- Lock the line (S.lockLine): the shape stays as it is, the speeds keep learning.
+function PAL.gripLimited(c)
+  local a, b = VPA[c.m], VTA[c.m]      -- the speed it can arrive at, and the one the corner allows
+  return a and b and a >= b * 0.97 or false
+end
+
+PAL.OWN_GAIN = 0.01
+PAL.OWN_G = 0.98          -- sideways force of the pass against the reference one
 local function judgeLine(c, p)
   c.aiVirtT = aiVirtualTime(c)
+  if S.lockLine then return nil end
   if p.maxDev <= OWN_MAX_DEV then
     if c.aiBestT <= 0 or p.t < c.aiBestT then c.aiBestT = p.t end
+    if (p.latG or 0) > 0 and (not c.aiG or p.minV > c.aiV) then c.aiG, c.aiV = p.latG, p.minV end
     if c.useOwn and p.t < c.ownT then
       c.useOwn = false
       return string.format('C%d: AI line is faster again (%.2f s), switched back', c.id, p.t)
     end
     return nil
   end
-  if c.aiBestT > 0 and p.t < c.aiVirtT and p.t < c.aiBestT and (not c.useOwn or p.t < c.ownT) then
+  local wider = c.aiG and (p.latG or 0) > 0 and p.minV >= c.aiV and p.latG <= c.aiG * PAL.OWN_G
+  if wider and PAL.gripLimited(c) and c.aiBestT > 0 and p.t < c.aiVirtT and p.t < c.aiBestT * (1 - PAL.OWN_GAIN) and (not c.useOwn or p.t < c.ownT) then
+    if not c.useOwn and not c.ownSeen then
+      c.ownSeen = true       -- the first time it is only noted
+      return nil
+    end
     local zs = -c.zsOff
     local own = buildOwnLine(p.rec, zs, c.zeOff)
     if own then
@@ -1319,8 +1344,13 @@ function LRN.settle(c)
   if pd.w >= 1 then c.pend = nil end
 end
 
--- Corner multiplier after carrying v through it (1% over what that takes), from the one it had
-function LRN.raised(c, m0, v) return math.max(m0, math.min(1.50, PAL.need(c, v) * 1.01)) end
+-- Corner multiplier after carrying v through it (1% over what that takes), from the one it had. Only LRN.CORNER of the
+-- way per pass: the braking point is learned at once, the corner speed little by little (it also comes from the path the
+-- car took, so one pass says less about it).
+LRN.CORNER = 0.4
+function LRN.raised(c, m0, v)
+  return math.max(m0, m0 + (math.min(1.50, PAL.need(c, v) * 1.01) - m0) * LRN.CORNER)
+end
 
 -- Starts (or restarts) the provisional update of corner c from what pass p has shown. True if it changed.
 function LRN.provisional(c, p)
@@ -1704,6 +1734,13 @@ local function trackLearning(car)
       St.pass.timing = true
       St.pass.t = 0
     end
+    -- the highest sideways force of the pass, averaged over ~0.3 s so a kerb doesn't count
+    local acc = field(car, 'acceleration')
+    if acc and not paused then
+      local p = St.pass
+      p.latAvg = (p.latAvg or 0) + (math.abs(acc.x) - (p.latAvg or 0)) * math.min(1, St.frameDt / 0.3)
+      if p.timing and p.latAvg > (p.latG or 0) then p.latG = p.latAvg end
+    end
     if St.v < St.pass.minV then St.pass.minV = St.v St.pass.gear = field(car, 'gear') end   -- the gear at the slowest point, for carline.log
     local why = PAL.incident(car)
     if why == 'off track' then St.pass.off = true
@@ -1789,7 +1826,7 @@ applyLines = function()
   curvature(PE, K)
   local dropped = false
   for _, c in ipairs(St.CORN) do
-    if c.useOwn and c.own and not PAL.ownLineFits(c) then
+    if c.useOwn and c.own and not (PAL.gripLimited(c) and PAL.ownLineFits(c)) then
       c.useOwn, dropped = false, true
       Log.write('info', string.format('C%d: your line is not used, it would make the corner slower', c.id))
     end
@@ -1843,6 +1880,15 @@ local function sampleTrack()
   end
   if spread < 50 then
     error('This track has no AI line (fast_lane.ai). Try another track or layout.')
+  end
+  do
+    local x, y, z = {}, {}, {}
+    for i = 1, St.N do x[i], y[i], z[i] = PA[i].x, PA[i].y, PA[i].z end
+    local gap = (PA[1] - PA[St.N]):length()
+    if gap < 6 * STEP and LineOpt.evenSeam(x, y, z, St.N) then
+      for i = 1, St.N do PA[i] = vec3(x[i], y[i], z[i]) end
+      Log.write('info', string.format('start/finish: %.2f m between the last point and the first (step %.2f m), evened out', gap, spread / (St.N - 1)))
+    end
   end
   for i = 1, St.N do
     local b = PA[idx(i + 1)]
@@ -2248,10 +2294,11 @@ local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.we
 
 -- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
 -- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking;
--- 7: polish pass against zig-zags; 8: a wavy line costs time, by the Smoothing slider):
+-- 7: polish pass against zig-zags; 8: a wavy line costs time, by the Smoothing slider;
+-- 9: no bend at the start/finish line):
 -- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
 -- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
-local LINE_VERSION = 8
+local LINE_VERSION = 9
 
 -- Smoothing slider (0..1): what lineopt gets. The cost of a wavy line (M.SMOOTH there: 1, 32 at the middle, 1000) and how
 -- far apart the control points are (tol 0.1, 0.2, 0.4 m; at least 10, 15, 20 m).
@@ -2395,6 +2442,7 @@ function startOptimizer(fromScratch)
     return
   end
   if fromScratch or not opt.line then
+    PAL.dropOwn = true       -- see loadLearning
     opt.smoothKey = smoothKey()
     local t0 = os.clock()
     local n, lapAI, lapSmooth = LineOpt.run(optimizerInput(nil), 'smooth')
@@ -3077,6 +3125,8 @@ St.hooks.buildGeometry = buildGeometry
 St.hooks.computeProfile = computeProfile
 St.hooks.recomputeAll = recomputeAll
 St.hooks.applyGM = applyGM
+St.hooks.gripLimited = PAL.gripLimited
+St.hooks.judgeLine = judgeLine      -- for tools/smoke.lua
 St.hooks.trackCalibration, St.hooks.applyCalibration = trackCalibration, applyCalibration      -- for tools/smoke.lua
 St.hooks.brakeShift = brakeShift
 St.hooks.saveLearning = saveLearning
