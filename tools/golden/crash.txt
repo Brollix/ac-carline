@@ -1,4 +1,5 @@
-    window: 63 lines, text hash 528681805
+    car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.01, 150: 1.01, 200: 1.01, 250: 0.92, 280: 0.78
+    window: 63 lines, text hash 593704332
     HUD: 2 lines, text hash 463747406
 OK  ks_mazda_miata: 3 laps, speed 82-288 km/h, ui lines drawn 713, most brake markers at once 1
     C1      86    +0%   +0m     -      -  AI     0/0  
@@ -12,25 +13,27 @@ OK  ks_mazda_miata: 3 laps, speed 82-288 km/h, ui lines drawn 713, most brake ma
     log: [info] track ks_mazda_miata__smoke_track: 1145 points, edges found, left edge on the + side (votes 0)
     log: [info] smooth line in <time>: lap 64.039 s (AI line 66.778 s)
     log: [info] line tuned (main thread) in <time>: lap 64.032 s, 93 control points
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5241 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.091, braking x1.210
-    log: [info] Line updated: C1 +3 km/h
+    log: [gear] C1: marker 2 (line apex 74 km/h, 5241 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.228, braking x1.210
+    log: [info] Line updated: C1 +8 km/h
+    log: [info] Line updated: C1 +2 km/h
     log: [gear] C2: marker 2 (line apex 75 km/h, 5300 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.210
-    log: [info] Line updated: C1 -4 km/h, C2 +1 km/h
+    log: [info] Line updated: C1 +1 km/h
+    log: [info] Line updated: C2 +8 km/h, C1 -1 km/h
     log: [info] touched the ground or a kerb at 0.12 km without losing speed: not a crash
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5263 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x1.019, braking x1.300 | off/spin
-    log: [info] C1: crash in the corner: speed now x0.920, no upward learning for the next 2 clean passes
-    log: [info] Line updated: C2 +3 km/h
-    log: [info] Line updated: C1 -3 km/h
+    log: [gear] C1: marker 2 (line apex 84 km/h, 5941 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x1.069, braking x1.300 | off/spin
+    log: [info] C1: crash in the corner: speed now x0.984, no upward learning for the next 2 clean passes
+    log: [info] Line updated: C1 -10 km/h
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.970 (wet tyre false), aquaplaning from
-    log: [gear] C2: marker 2 (line apex 78 km/h, 5574 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.018, braking x1.300
-    log: [info] Line updated: C2 +8 km/h, C1 +3 km/h
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5236 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x0.920, braking x1.300 | off/spin
-    log: [info] C1: crash in the corner: speed now x0.846, no upward learning for the next 2 clean passes
-    log: [gear] C2: marker 2 (line apex 86 km/h, 6150 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C1: marker 2 (line apex 70 km/h, 5006 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x0.846, braking x1.300 | off/spin
-    log: [info] C1: crash in the corner: speed now x0.779, no upward learning for the next 2 clean passes
+    log: [gear] C2: marker 2 (line apex 84 km/h, 5941 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.045, braking x1.300
+    log: [info] Line updated: C1 +10 km/h, C2 +3 km/h
+    log: [gear] C1: marker 2 (line apex 83 km/h, 5908 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x0.984, braking x1.300 | off/spin
+    log: [info] C1: crash in the corner: speed now x0.905, no upward learning for the next 2 clean passes
+    log: [info] Line updated: C1 -12 km/h
+    log: [gear] C2: marker 2 (line apex 87 km/h, 6180 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.020, braking x1.300
+    log: [gear] C1: marker 2 (line apex 73 km/h, 5187 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x0.905, braking x1.300 | off/spin
+    log: [info] C1: crash in the corner: speed now x0.832, no upward learning for the next 2 clean passes
     log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 61.513 s (AI line 65.097 s)
     log: [info] line tuned (main thread) in <time>: lap 61.401 s, 93 control points
-    log: [info] smooth line in <time>: lap 61.262 s (AI line 64.860 s)
-    log: [info] line tuned (main thread) in <time>: lap 61.262 s, 77 control points
+    log: [info] smooth line in <time>: lap 61.011 s (AI line 64.500 s)
+    log: [info] line tuned (main thread) in <time>: lap 61.011 s, 77 control points

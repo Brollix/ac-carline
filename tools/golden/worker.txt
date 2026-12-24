@@ -1,6 +1,7 @@
-    window: 65 lines, text hash 487044620
+    car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.01, 150: 1.01, 200: 1.01, 250: 0.92, 280: 0.78
+    window: 65 lines, text hash 532755162
     HUD: 2 lines, text hash 645329519
-OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 735, most brake markers at once 1
+OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 736, most brake markers at once 1
     Error: background worker failed on the second pass: not in this test
     C1      86    +0%   +0m     -      -  AI     0/0  
     C2      87    +0%   +0m     -      -  AI     0/0  
@@ -16,20 +17,22 @@ LOG 2025-11-05 22:00:00 [error] background worker failed on the second pass: not
     log: [info] smooth line in <time>: lap 64.039 s (AI line 66.778 s)
     log: [info] line tuned (background) in <time>: lap 64.032 s, 93 control points
     log: [info] speed profile computed on another CPU core
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5241 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.091, braking x1.210
-    log: [info] Line updated: C1 +3 km/h
+    log: [gear] C1: marker 2 (line apex 74 km/h, 5241 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.228, braking x1.210
+    log: [info] Line updated: C1 +8 km/h
+    log: [info] Line updated: C1 +2 km/h
+    log: [info] Line updated: C1 +1 km/h
     log: [gear] C2: marker 2 (line apex 75 km/h, 5300 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.210
-    log: [info] Line updated: C1 -4 km/h
-    log: [info] Line updated: C2 +3 km/h
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5263 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.019, braking x1.300
+    log: [info] Line updated: C1 -2 km/h
+    log: [info] Line updated: C2 +8 km/h
+    log: [gear] C1: marker 2 (line apex 83 km/h, 5910 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.062, braking x1.300
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.970 (wet tyre false), aquaplaning from
-    log: [gear] C2: marker 2 (line apex 78 km/h, 5574 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.018, braking x1.300
-    log: [info] Line updated: C1 +10 km/h, C2 +8 km/h
-    log: [gear] C1: marker 2 (line apex 85 km/h, 6070 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C2: marker 2 (line apex 86 km/h, 6150 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C1: marker 2 (line apex 86 km/h, 6083 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.003, braking x1.300
+    log: [gear] C2: marker 2 (line apex 84 km/h, 5941 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.045, braking x1.300
+    log: [info] Line updated: C1 +3 km/h, C2 +3 km/h
+    log: [gear] C1: marker 2 (line apex 87 km/h, 6167 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.035, braking x1.300
+    log: [gear] C2: marker 2 (line apex 87 km/h, 6180 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.020, braking x1.300
+    log: [gear] C1: marker 2 (line apex 87 km/h, 6171 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.038, braking x1.300
     log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 61.478 s (AI line 65.066 s)
     log: [info] line tuned (background) in <time>: lap 61.352 s, 93 control points
-    log: [info] smooth line in <time>: lap 61.359 s (AI line 64.952 s)
-    log: [info] line tuned (background) in <time>: lap 61.359 s, 77 control points
+    log: [info] smooth line in <time>: lap 61.109 s (AI line 64.594 s)
+    log: [info] line tuned (background) in <time>: lap 61.109 s, 77 control points

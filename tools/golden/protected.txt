@@ -18,25 +18,28 @@ OK  ks_mazda_miata: 3 laps, speed 96-288 km/h, ui lines drawn 782, most brake ma
     log: [info] track ks_mazda_miata__smoke_track: 1145 points, edges found, left edge on the + side (votes 0)
     log: [info] smooth line in <time>: lap 44.018 s (AI line 46.030 s)
     log: [info] line tuned (main thread) in <time>: lap 44.017 s, 92 control points
-    log: [gear] C1: marker nil (line apex 93 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.020, braking x1.210
-    log: [gear] C2: marker nil (line apex 195 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.021, braking x1.000
-    log: [info] Line updated: C2 +3 km/h
+    log: [gear] C1: marker nil (line apex 93 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.026, braking x1.700
+    log: [info] Line updated: C1 +1 km/h
+    log: [gear] C2: marker nil (line apex 195 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.034, braking x1.000
+    log: [info] Line updated: C2 +4 km/h
     log: [info] car model ks_mazda_miata: protected (gt3), 1398 kg, mu 1.50/1.50, ClA 0.00, CdA 0.00, ABS false, top 280 km/h, grip used 0.970 (wet tyre false), aquaplan
-    log: [gear] C3: marker nil (line apex 94 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.210
-    log: [gear] C4: marker nil (line apex 195 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.007, braking x1.000
-    log: [info] Line updated: C4 +6 km/h, C3 +3 km/h, C2 +3 km/h (+1 more)
-    log: [gear] C1: marker nil (line apex 96 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x1.300
+    log: [gear] C3: marker nil (line apex 94 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.700
+    log: [info] Line updated: C2 +1 km/h
+    log: [gear] C4: marker nil (line apex 195 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.011, braking x1.000
+    log: [info] Line updated: C4 +6 km/h, C3 +3 km/h, C1 +1 km/h
+    log: [info] Line updated: C4 +1 km/h
+    log: [gear] C1: marker nil (line apex 96 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x2.000
     log: [gear] C2: marker nil (line apex 201 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.007, braking x1.000
     log: [info] car model ks_mazda_miata: protected (gt3), 1398 kg, mu 1.50/1.50, ClA 0.00, CdA 0.00, ABS false, top 280 km/h, grip used 0.970 (wet tyre false), aquaplan
-    log: [gear] C3: marker nil (line apex 97 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.300
+    log: [gear] C3: marker nil (line apex 97 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x2.000
     log: [info] car model ks_mazda_miata: protected (gt3), 1398 kg, mu 1.56/1.56, ClA 0.00, CdA 0.00, ABS false, top 280 km/h, grip used 0.970 (wet tyre false), aquaplan
-    log: [gear] C4: marker nil (line apex 202 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.000
-    log: [info] Line updated: C4 +11 km/h, C2 +11 km/h, C3 +3 km/h (+1 more)
-    log: [gear] C1: marker nil (line apex 98 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.300
+    log: [gear] C4: marker nil (line apex 203 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.000
+    log: [info] Line updated: C2 +11 km/h, C4 +10 km/h, C3 +3 km/h (+1 more)
+    log: [gear] C1: marker nil (line apex 98 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x2.000
     log: [gear] C2: marker nil (line apex 213 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.000
-    log: [gear] C3: marker nil (line apex 100 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x1.300
+    log: [gear] C3: marker nil (line apex 100 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.000, braking x2.000
     log: [gear] C4: marker nil (line apex 213 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x1.000
-    log: [gear] C1: marker nil (line apex 99 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x1.300
+    log: [gear] C1: marker nil (line apex 99 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x2.000
     log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 45.452 s (AI line 47.427 s)
     log: [info] line tuned (main thread) in <time>: lap 45.255 s, 92 control points

@@ -1,4 +1,5 @@
-    window: 65 lines, text hash 255970872
+    car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.01, 150: 1.01, 200: 1.01, 250: 0.92, 280: 0.78
+    window: 65 lines, text hash 847532481
     HUD: 2 lines, text hash 645329519
 OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 734, most brake markers at once 1
     C1      86    +0%   +0m     -      -  AI     0/0  
@@ -26,5 +27,5 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 734, most brake ma
     log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 61.478 s (AI line 65.066 s)
     log: [info] line tuned (main thread) in <time>: lap 61.352 s, 93 control points
-    log: [info] smooth line in <time>: lap 61.359 s (AI line 64.952 s)
-    log: [info] line tuned (main thread) in <time>: lap 61.359 s, 77 control points
+    log: [info] smooth line in <time>: lap 61.109 s (AI line 64.594 s)
+    log: [info] line tuned (main thread) in <time>: lap 61.109 s, 77 control points

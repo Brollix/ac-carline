@@ -398,6 +398,45 @@ if not PROTECTED then
   St2.v, car.acceleration, car.brake = v0, acc0, brake0
 end
 
+-- A car whose downforce was not understood: what it does over 1.3 times the model is learned too, from two braking zones
+if not PROTECTED and not AERO then
+  local St2 = require('cl_state')
+  local info, cal = St2.model.info, St2.CAL
+  local v0, brake0, a0, bad0, ci0, seen0 = St2.v, car.brake, St2.accSmooth, info.aeroBad, St2.ci, cal.brakeB
+  local function real(v) return math.min(5.5 * 9.81, St2.model.brake(v) * (1.1 + 0.00025 * v * v)) end     -- 2.4 times it at 260 km/h, up to the 5.5 g of an F1
+  local function zones()
+    cal.brakeB = {}
+    for _ = 1, 2 do
+      local v, a, t = 75, 0, 0
+      car.brake, car.acceleration = 1, vec3(0, 0, 0)
+      while v > 20 do
+        local now = real(v) * math.min(1, t / 0.1)
+        a = a + (now - a) * 0.15
+        St2.v, St2.accSmooth = v, -a
+        vclock = vclock + 1 / 60
+        St2.hooks.trackCalibration(car, 1 / 60)
+        v, t = v - now / 60, t + 1 / 60
+      end
+      car.brake = 0
+      St2.hooks.trackCalibration(car, 1)
+      vclock = vclock + 20
+      St2.hooks.applyCalibration()
+    end
+  end
+  info.aeroBad = true
+  zones()
+  local out = {}
+  for _, kmh in ipairs({ 100, 150, 200, 250, 280 }) do
+    local v = kmh / 3.6
+    local got = St2.pal.calRatio(cal.brakeB, v) * St2.model.brake(v) / real(v)
+    out[#out + 1] = string.format('%d: %.2f', kmh, got)
+    if got > 1.04 then error(string.format('braking: learned %.2f of the real one at %d km/h', got, kmh)) end
+    if got < (kmh <= 200 and 0.93 or 0.75) then error(string.format('braking: only %.2f of the real one at %d km/h after two zones', got, kmh)) end
+  end
+  print('    car with unknown downforce, braking learned after two zones (share of the real one): ' .. table.concat(out, ', '))
+  St2.v, car.brake, St2.accSmooth, info.aeroBad, St2.ci, cal.brakeB = v0, brake0, a0, bad0, ci0, seen0
+end
+
 -- Your own line: one like the line it replaces is kept, one with an S in it is not used
 do
   local St2 = require('cl_state')

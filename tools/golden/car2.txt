@@ -1,4 +1,5 @@
-    window: 63 lines, text hash 583306225
+    car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.00, 150: 0.95, 200: 0.99, 250: 1.00, 280: 1.03
+    window: 63 lines, text hash 250827661
     HUD: 1 lines, text hash 990461302
 OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 710, most brake markers at once 2
     C1     125    +0%   +0m     -      -  AI     0/0  
@@ -21,5 +22,5 @@ OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 710, most brake mar
     log: [info] C1: your line is not used, it would make the corner slower
     log: [info] smooth line in <time>: lap 37.734 s (AI line 40.013 s)
     log: [info] line tuned (main thread) in <time>: lap 36.387 s, 92 control points
-    log: [info] smooth line in <time>: lap 36.413 s (AI line 38.703 s)
-    log: [info] line tuned (main thread) in <time>: lap 36.413 s, 76 control points
+    log: [info] smooth line in <time>: lap 36.181 s (AI line 38.429 s)
+    log: [info] line tuned (main thread) in <time>: lap 36.181 s, 76 control points

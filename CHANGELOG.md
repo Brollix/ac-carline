@@ -29,6 +29,10 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | A car touching the ground or a kerb is no longer taken for a crash (Oschersleben C9: the corner lost 8% of its speed lap after lap without a crash). It has to lose speed too |
 | Car model | Cars whose downforce makes no sense in the file nor in the game (RSS GT cars with their own physics) get it from the load on the tyres, once two readings agree |
 | Learning | How hard you brake is read from the whole braking zone, not from its single highest point, and not from a corner taken slowly. It could ask for 50% more braking than the car has shown; now 30% at most |
+| Learning | A car that does far more than the app thought (RSS Formula Hybrid) is learned in about two braking zones. Until now anything over 1.3 times the car model was thrown away, so the braking point stayed early for good |
+| Learning | Braking is read from the first instant of the braking, where a car with downforce brakes hardest, and a corner taken much faster than the line is learned whole at once |
+| Car model | A car whose downforce can't be understood starts with that of its kind instead of none, until it is measured on the first straight |
+| Line | Corner exits use the whole road where that is faster (Fuji, the hairpin of sector 2). 0.02 to 0.3 s a lap on the tracks tried |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

@@ -144,9 +144,9 @@ function M.describe(text, carId)
   local kind
   if str('class') == 'race' then
     if old then kind = 'raceOld'
-    elseif has({ 'gt3', 'gte', 'egt', 'gtd', 'gt2' }) then kind = 'gt3'
+    elseif has({ 'gt3', 'gte', 'egt', 'gtd', 'gt2', 'gtm' }) then kind = 'gt3'
     elseif has({ 'gt4' }) then kind = 'gt4'
-    elseif has({ 'singleseater', 'lmp', 'lmdh', 'lmh', 'hypercar', 'prototype', 'formula' }) then kind = 'top'
+    elseif has({ 'singleseater', 'lmp', 'lmdh', 'lmh', 'hypercar', 'prototype', 'formula', 'single seater', 'single-seater', 'open wheel', 'open-wheel', ' f1 2', 'f1_2', 'fh2' }) then kind = 'top'
     else kind = 'race' end
   else
     kind = old and 'streetOld' or 'street'
@@ -163,6 +163,15 @@ function M.withAero(base, cla, mass)
   if not cla or not mass then return base end
   local k = 0.75 * base[1] * 0.5 * 1.2 * cla / (mass * G)
   return { base[1], clamp(k, base[2] * 0.5, math.max(base[2] * 2, 0.00005)) }
+end
+
+-- Downforce and drag a car of this kind has, for one whose data was read but not its wings (the inverse of withAero).
+-- nil for kinds with next to none. The drag that goes with it: 0.55 + 0.2 ClA.
+function M.kindAero(kind, mass, front)
+  local lat = (M.KINDS[kind] or M.KINDS.street).lat
+  if lat[2] < 0.00004 or not mass then return nil end
+  local cla = clamp(lat[2] * mass * G / (0.75 * lat[1] * 0.5 * 1.2), 0, 5)
+  return { cla = cla, cda = 0.55 + 0.2 * cla, front = front or 0.5, mass = mass }
 end
 
 function M.fitGrip(prior, obs)

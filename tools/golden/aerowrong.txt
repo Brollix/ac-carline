@@ -1,9 +1,9 @@
     aero wrong: ClA 2.38, CdA 1.03, top speed 174 km/h
-    window: 63 lines, text hash 141683489
+    window: 63 lines, text hash 291250011
     HUD: 1 lines, text hash 990461302
 OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 737, most brake markers at once 1
-    C1      87    +0%   +0m     -      -  AI     0/0  
-    C2      88    +0%   +0m     -      -  AI     0/0  
+    C1      94    +0%   +0m     -      -  AI     0/0  
+    C2      95    +0%   +0m     -      -  AI     0/0  
     C1
     C2
     offsets toward +z (inside of every corner), every 40 m: 0:1.9 40:-2.2 80:-3.7 120:-3.4 160:-2.3 200:-1.1 240:0.0 280:0.5 320:0.4 360:-0.3 400:-1.5 440:-3.0 480:-4.3 520:-5.0 560:-4.5 600:1.1 640:4.9 680:-1.7 720:-4.9 760:-5.0 800:-4.5 840:-2.3 880:2.3 920:4.6 960:5.0 1000:5.0
@@ -15,31 +15,29 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 737, most brake ma
     log: [info] line tuned (main thread) in <time>: lap 59.386 s, 93 control points
     log: [gear] C4: marker 5 (line apex 143 km/h, 4372 rpm) | you: min 108 km/h, in gear nil | model at your min: 3 (5409 rpm) | learned: corner x1.000, braking x1.000
     log: [info] aero of ks_mazda_miata: file ClA 0.00 CdA 0.00 | game ClA -2.80 CdA 1.00 (2 wings, front 0.52, lift 0.000/0.000, drag nil, ClA from tyre load 2.80) | use
-    log: [gear] C1: marker 2 (line apex 74 km/h, 5256 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.088, braking x1.210
-    log: [info] Line updated: C1 +3 km/h
+    log: [gear] C1: marker 2 (line apex 74 km/h, 5256 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.221, braking x1.700
+    log: [info] Line updated: C1 +8 km/h
     log: [info] aero of ks_mazda_miata: from the load on the tyres, ClA 2.38, drag estimated CdA 1.03
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA 2.38, CdA 1.03, ABS false, top 174 km/h, grip used 0.960 (wet tyre false), aquaplaning f
-    log: [gear] C2: marker 5 (line apex 143 km/h, 4372 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.055, braking x1.000
-    log: [gear] C3: marker 2 (line apex 75 km/h, 5316 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.062, braking x1.210
-    log: [info] Line updated: C2 +17 km/h, C4 +12 km/h, C3 +2 km/h
-    log: [gear] C4: marker 5 (line apex 155 km/h, 4749 rpm) | you: min 173 km/h, in gear nil | model at your min: 5 (5315 rpm) | learned: corner x1.000, braking x1.000
-    log: [info] Line updated: C3 +2 km/h, C2 +1 km/h, C1 +1 km/h
-    log: [gear] C1: marker 2 (line apex 78 km/h, 5539 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.286
-    log: [info] Line updated: C2 -6 km/h, C3 +1 km/h
-    log: [gear] C2: marker 5 (line apex 155 km/h, 4749 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.011, braking x1.000
-    log: [info] Line updated: C1 +5 km/h, C3 +5 km/h
-    log: [info] Line updated: C2 +1 km/h
+    log: [gear] C2: marker 5 (line apex 143 km/h, 4372 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.137, braking x1.000
+    log: [gear] C3: marker 2 (line apex 75 km/h, 5316 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.154, braking x1.700
+    log: [info] Line updated: C2 +25 km/h, C4 +12 km/h, C3 +2 km/h
+    log: [gear] C4: marker 5 (line apex 155 km/h, 4749 rpm) | you: min 173 km/h, in gear nil | model at your min: 5 (5315 rpm) | learned: corner x1.018, braking x1.000
+    log: [info] Line updated: C3 +6 km/h, C2 +3 km/h, C1 +2 km/h
+    log: [gear] C1: marker 2 (line apex 84 km/h, 5967 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.979
+    log: [info] Line updated: C2 +9 km/h, C3 +2 km/h, C4 +2 km/h
+    log: [gear] C2: marker 5 (line apex 179 km/h, 5498 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.000, braking x1.000
+    log: [info] Line updated: C4 +19 km/h, C3 +7 km/h, C1 +6 km/h (+1 more)
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA 2.38, CdA 1.03, ABS false, top 174 km/h, grip used 0.970 (wet tyre false), aquaplaning from 
-    log: [gear] C3: marker 2 (line apex 85 km/h, 6011 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C4: marker 5 (line apex 156 km/h, 4769 rpm) | you: min 175 km/h, in gear nil | model at your min: 5 (5379 rpm) | learned: corner x1.007, braking x1.000
-    log: [info] Line updated: C4 +23 km/h, C2 +23 km/h, C1 +4 km/h (+1 more)
-    log: [gear] C1: marker 2 (line apex 87 km/h, 6190 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C2: marker 5 (line apex 179 km/h, 5497 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.016, braking x1.000
-    log: [gear] C3: marker 2 (line apex 88 km/h, 6256 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [gear] C4: marker 5 (line apex 179 km/h, 5490 rpm) | you: min 173 km/h, in gear nil | model at your min: 5 (5315 rpm) | learned: corner x1.010, braking x1.000
-    log: [gear] C1: marker 2 (line apex 87 km/h, 6221 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
+    log: [gear] C3: marker 2 (line apex 92 km/h, 6537 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x2.000
+    log: [gear] C4: marker 5 (line apex 176 km/h, 5403 rpm) | you: min 175 km/h, in gear nil | model at your min: 5 (5379 rpm) | learned: corner x1.000, braking x1.000
+    log: [info] Line updated: C4 +9 km/h, C2 +9 km/h, C3 +4 km/h (+1 more)
+    log: [gear] C1: marker 3 (line apex 95 km/h, 4739 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x2.000
+    log: [gear] C2: marker 5 (line apex 185 km/h, 5683 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.000, braking x1.000
+    log: [gear] C3: marker 3 (line apex 96 km/h, 4794 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x2.000
+    log: [gear] C4: marker 5 (line apex 186 km/h, 5693 rpm) | you: min 173 km/h, in gear nil | model at your min: 5 (5315 rpm) | learned: corner x1.003, braking x1.000
     log: [info] C1: your line is not used, it would make the corner slower
-    log: [info] smooth line in <time>: lap 60.973 s (AI line 64.958 s)
-    log: [info] line tuned (main thread) in <time>: lap 60.976 s, 93 control points
-    log: [info] smooth line in <time>: lap 60.971 s (AI line 64.957 s)
-    log: [info] line tuned (main thread) in <time>: lap 60.971 s, 77 control points
+    log: [info] smooth line in <time>: lap 59.233 s (AI line 64.565 s)
+    log: [info] line tuned (main thread) in <time>: lap 59.211 s, 93 control points
+    log: [info] smooth line in <time>: lap 59.232 s (AI line 61.542 s)
+    log: [info] line tuned (main thread) in <time>: lap 59.232 s, 77 control points

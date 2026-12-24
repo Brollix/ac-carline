@@ -35,7 +35,10 @@ M.STEPS = { 0.8, 0.4, 0.2, 0.1 }   -- sideways nudges tried in the fastest-line 
 M.SWEEPS = 2
 -- A second, slower pass run in the background after the normal one (CarLine.lua: startRefine(line, true)): the same
 -- control points, more and smaller nudges, more sweeps.
-M.HEAVY = { sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
+-- wide: before the sweeps of each step, nudges over this many times the track. Moving a whole corner exit out needs all of
+-- it to move at once: any part of it alone makes the lap slower, and the line stayed where the smoothing left it (Fuji,
+-- the hairpin of sector 2: 10 m of road unused on the way out, 0.1 to 0.2 s a lap).
+M.HEAVY = { wide = { 4, 2 }, sweeps = 4, steps = { 1.6, 0.8, 0.4, 0.2, 0.1, 0.05 } }
 M.POLISH = 4        -- [1 2 1]/4 smoothing passes after every sweep of the fastest-line stage (0 = off)
 M.POLISH_TOL = 0.005 -- s: a smoothed line is kept unless it is slower than this (checked after every sweep)
 M.POLISH_END_TOL = 0.02 -- s: the same, once more at the end
@@ -330,18 +333,22 @@ function M.run(inp, mode, n0, report, o)
   end
 
   local steps, sweeps = o.steps or M.STEPS, o.sweeps or M.SWEEPS
-  local total, done = #steps * sweeps * NC, 0
+  local passes = {}                       -- how wide the nudges of each sweep are, in control points
+  for _, w in ipairs(o.wide or {}) do if NC >= 6 * w then passes[#passes + 1] = w end end
+  for _ = 1, sweeps do passes[#passes + 1] = 1 end
+  local total, done = 0, 0
+  for _, w in ipairs(passes) do total = total + #steps * math.ceil(NC / w) end
   local useSpline = NC >= 5
   local U, Wt = {}, {}
   for _, h in ipairs(steps) do
-    for _ = 1, sweeps do
-      for c = 1, NC do
+    for _, wide in ipairs(passes) do
+      for c = 1, NC, wide do
         -- the bump of this control point: its support (from c0, span points) and its weight at each point
         local c0, span
         if useSpline then
-          c0 = CPS[((c - 3) % NC) + 1]
+          c0 = CPS[((c - 1 - 2 * wide) % NC) + 1]
           U[0] = 0
-          for q = 1, 4 do U[q] = U[q - 1] + fwdSteps(CPS[((c + q - 4) % NC) + 1], CPS[((c + q - 3) % NC) + 1]) end
+          for q = 1, 4 do U[q] = U[q - 1] + fwdSteps(CPS[((c - 1 + (q - 3) * wide) % NC) + 1], CPS[((c - 1 + (q - 2) * wide) % NC) + 1]) end
           span = U[4]
           local peak = bspline(U[2], U)
           for t = 1, span - 1 do Wt[t] = bspline(t, U) / peak end
@@ -361,6 +368,7 @@ function M.run(inp, mode, n0, report, o)
           local e1 = a1 + 2 * W + fwdPts
           if not localMode then e0, e1 = 1, N end
           local eLen = localMode and (e1 - e0) or N - 1
+          if eLen >= N then break end                               -- too short a track for one this wide
           -- back up
           for t = 0, eLen do
             local j = idx(e0 + t)

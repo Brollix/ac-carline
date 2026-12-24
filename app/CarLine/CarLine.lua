@@ -174,6 +174,14 @@ function PAL.calRatio(t, v)
   local i = math.floor(u)
   local f = u - i
   local ra, rb = t[i], t[i + 1]
+  if St.model.info.aeroBad then
+    -- its downforce is a guess, so what it lacks grows with speed: over the speeds seen (or where the braking was only
+    -- starting) it gets nearly what was seen a bit slower
+    local lo = 1
+    for j = math.max(0, i - 8), i do if t[j] and t[j] > lo then lo = t[j] end end
+    lo = 1 + (lo - 1) * 0.9
+    base, ra, rb = math.max(base, lo), ra and math.max(ra, lo), rb and math.max(rb, lo)
+  end
   if ra and rb then return ra + (rb - ra) * f end
   if ra then return base + (ra - base) * (1 - f) end
   if rb then return base + (rb - base) * f end
@@ -567,7 +575,10 @@ local rebuildModel, loadCalibration, resetCalibration, trackCalibration, applyCa
 do
 
 local modelKey = nil
-local CAL_MAX = 1.30                 -- calibration never raises the model more than this
+-- Readings this far over the model are not believed: kerbs and bumps in corners. Braking has less of that, and hits are
+-- left out. A car whose downforce was not understood (info.aeroBad) can really do 2 or 3 times what its model says: with
+-- 1.30 for everything, what an RSS formula car did was thrown away and its braking points stayed early for good.
+local CAL_MAX, CAL_MAX_BRK, CAL_MAX_BAD = 1.30, 1.80, 3.5
 local SEEN_LAT, SEEN_BRK = {}, {}    -- what the car did over its model per 10 km/h, this session (see genNote)
 local latF, brkF = 0, 0              -- filtered lateral g and braking deceleration
 
@@ -702,6 +713,17 @@ function rebuildModel(car, force)
   modelKey, St.modelInputs = key, o
   o.aeroLive = PAL.aeroLive
   local ok, m, e = pcall(CarModel.build, carSource(), o)
+  if ok and m and m.info.aeroBad and not o.aeroLive then
+    -- its downforce was not understood and hasn't been measured yet: what cars of its kind have, instead of none
+    o.aeroLive = CarModel.kindAero(genDescribe().kind, m.info.mass, m.info.cg)
+    if o.aeroLive then
+      ok, m, e = pcall(CarModel.build, carSource(), o)
+      if not PAL.kindSaid then
+        PAL.kindSaid = true
+        Log.write('info', string.format('aero of %s not understood: starts with that of a "%s", ClA %.2f, CdA %.2f', St.carId, genDescribe().kind, o.aeroLive.cla, o.aeroLive.cda))
+      end
+    end
+  end
   if ok and m and m.info.generic then
     o.protected = genDescribe()
     if not o.protected.lat then genFit(o.protected) end
@@ -753,7 +775,7 @@ function loadCalibration()
       GEN[kind == 'X' and 'L' or 'B'][tonumber(b)] = { a = g, b = g, at = -99 }
     end
     for kind, b, r in (ver == 'v3' and text or ''):gmatch('([LB]);(%d+);([%d%.]+)') do
-      local ratio = math.min(CAL_MAX, math.max(1, tonumber(r) or 1))
+      local ratio = math.min(CAL_MAX_BAD, math.max(1, tonumber(r) or 1))
       if kind == 'L' then CAL.latB[tonumber(b)] = ratio else CAL.brakeB[tonumber(b)] = ratio end
     end
   end
@@ -791,22 +813,30 @@ function trackCalibration(car, dt)
   local k = math.min(1, dt / 0.35)
   latF = latF + (math.abs(acc.x) * G - latF) * k
   local brk = field(car, 'brake') or 0
-  brkF = brkF + ((brk > 0.5 and math.max(0, -St.accSmooth) or 0) - brkF) * k
   local b = math.floor(St.v * 3.6 / 10)
   -- without what the banking, a compression or the slope add (the profile adds them again)
   local kv, sn = PAL.KV and PAL.KV[St.ci] or 0, PAL.SN and PAL.SN[St.ci] or 0
   local lat = (latF - math.max(0, PAL.bankTmp and PAL.bankTmp[St.ci] or 0)) / math.max(0.8, 1 + St.v * St.v * math.max(0, kv) / G)
-  local slow = brkF - G * math.max(0, sn)
+  -- Braking is averaged as a ratio to the model, and faster than cornering: a car with downforce brakes harder the faster
+  -- it goes, and averaging m/s^2 gave the braking of 300 km/h to 200, where it does less, and lost half of the start.
+  -- accSmooth is what the car did dt / 0.15 ago: compared with the model at the speed it had then.
+  local mb = math.max(1, St.model.brake(St.v + math.max(0, -St.accSmooth) * dt / 0.15))
+  brkF = brkF + ((brk > 0.5 and math.max(0, -St.accSmooth - G * math.max(0, sn)) / mb or 0) - brkF) * math.min(1, dt / 0.10)
+  -- the two filters (this one and accSmooth) show what the car did a moment ago, when it was faster
+  local vb = St.v + brkF * mb * (0.10 + dt / 0.15)
+  local bb, slow = math.floor(vb * 3.6 / 10), brkF * math.max(1, St.model.brake(vb))
   if St.model.info.generic then
     if (St.modelInputs and St.modelInputs.water or 0) > 0.02 then return end      -- only on a dry road
     local grip = math.max(0.5, St.model.info.gripUsed or 1)
     if lat > 0.5 * G then genNote(GEN.L, b, lat / G / grip) end
-    if brkF > 0.5 * G then genNote(GEN.B, b, slow / G / grip) end
+    if slow > 0.5 * G then genNote(GEN.B, bb, slow / G / grip) end
     return
   end
-  local rl, rb = lat / math.max(1, St.model.lat(St.v)), slow / math.max(1, St.model.brake(St.v))
-  if rl > 0.5 and rl < CAL_MAX then genNote(SEEN_LAT, b, rl) end
-  if rb > 0.5 and rb < CAL_MAX then genNote(SEEN_BRK, b, rb) end
+  local rl, rb = lat / math.max(1, St.model.lat(St.v)), brkF
+  local bad = St.model.info.aeroBad
+  local hit = PAL.hits and PAL.hits.t - PAL.hits.at < 1
+  if rl > 0.5 and rl < (bad and CAL_MAX_BAD or CAL_MAX) and not (bad and hit) then genNote(SEEN_LAT, b, rl) end
+  if rb > 0.5 and rb < (bad and CAL_MAX_BAD or CAL_MAX_BRK) and not hit then genNote(SEEN_BRK, bb, rb) end
 end
 
 -- Per speed bucket: what the car was seen doing against what the model says there. Only buckets where it did more.
@@ -1012,7 +1042,7 @@ local function serialize()
   for _, c in ipairs(St.CORN) do
     t[#t + 1] = string.format('%d;%.5f;%d;%d;%.3f;%.4f;%.4f;%d;%.4f;%.4f;%.4f;%d;%d;%.4f', c.m, c.mult, c.passes,
       c.clean, c.bestV, c.bestT, c.baseSum, c.baseN, c.lastT, c.ownT, c.aiBestT, c.useOwn and 1 or 0, c.ownStart or 0,
-      c.bmult or 1)
+      c.bmult or 1) .. ';8'       -- 8: learned with LRN.brakeFactor
   end
   local acc = {}
   for b = 0, 40 do acc[#acc + 1] = string.format('%.3f', ACCL[b] or 0) end
@@ -1053,7 +1083,7 @@ local function deserialize(text)
       c.aiBestT = tonumber(f[11]) or 0
       c.useOwn = f[12] == '1'
       c.ownStart = tonumber(f[13]) or 0
-      c.bmult = math.min(1.3, tonumber(f[14]) or 1)     -- up to 1.5 before: see LRN.brakeFactor
+      c.bmult = math.min(f[15] and 2.0 or 1.3, tonumber(f[14]) or 1)     -- older files could be too high: see LRN.brakeFactor
     elseif f[1] == 'A' and f[2] and f[3] then
       St.vTopSeen = tonumber(f[2]) or 0
       local b = 0
@@ -1374,14 +1404,22 @@ end
 -- car took, so one pass says less about it).
 LRN.CORNER = 0.4
 function LRN.raised(c, m0, v)
-  return math.max(m0, m0 + (math.min(1.50, PAL.need(c, v) * 1.01) - m0) * LRN.CORNER)
+  -- far over the line (7% more speed and up) it is the car model that is wrong, not the path: all of it at once
+  local over = v / math.max(1, c.shown and c.shown.v or v) - 1
+  local share = LRN.CORNER + (1 - LRN.CORNER) * math.max(0, math.min(1, (over - 0.02) / 0.05))
+  return math.max(m0, m0 + (math.min(LRN.brakeTop() > LRN.BRAKE_TOP and 2.0 or 1.50, PAL.need(c, v) * 1.01) - m0) * share)
 end
 
 -- How much harder than the line the car braked for this corner: the middle value over the points of the ramp where it was
 -- above the line. It used to be the single highest one, also right before the apex, where the line hardly brakes any more
 -- and a car a few km/h over it looked like braking 50% harder (spa, lotus_exos_125: x1.500 in a corner taken 15 km/h under
 -- the line). A pass that took the corner well under the line's speed says nothing: it braked for a slower corner.
-LRN.BRAKE_TOP = 1.3
+-- A car whose data was not understood may lack much more than that.
+LRN.BRAKE_TOP, LRN.BRAKE_TOP_BAD = 1.3, 2.0
+function LRN.brakeTop()
+  local i = St.model and St.model.info
+  return i and (i.aeroBad or i.generic) and LRN.BRAKE_TOP_BAD or LRN.BRAKE_TOP
+end
 function LRN.brakeFactor(c, p, t0)
   if p.minV < t0 * 0.93 then return 1 end
   local qs = {}
@@ -1404,7 +1442,7 @@ function LRN.provisional(c, p)
   local q = LRN.brakeFactor(c, p, t0)
   if q > 1.02 then
     local s = c.shown
-    b1 = math.max(b0, math.min(LRN.BRAKE_TOP, s and s.bm * q * s.brk / math.max(0.1, brakeAcc(s.v)) or b0 * q))
+    b1 = math.max(b0, math.min(LRN.brakeTop(), s and s.bm * q * s.brk / math.max(0.1, brakeAcc(s.v)) or b0 * q))
   end
   if m1 == m0 and b1 == b0 then return false end
   c.pend = { m0 = m0, b0 = b0, m1 = m1, b1 = b1, t0 = t0, w = LRN.W_APEX, pass = p }
@@ -2357,10 +2395,10 @@ local function linePath() return dataFolder() .. '/line_' .. baseKey .. ((PAL.we
 -- LINE_VERSION goes up when the lap model, the edges or the optimizer change (2: friction circle, per-speed
 -- calibration; 3: walls; 4: B-spline nudges; 5: vertical curvature and slope; 6: banking;
 -- 7: polish pass against zig-zags; 8: a wavy line costs time, by the Smoothing slider;
--- 9: no bend at the start/finish line):
+-- 9: no bend at the start/finish line; 10: wide nudges, for corner exits):
 -- a line from an older version is computed again from scratch (starting the tuning from the old line kept it worse
 -- than a fresh least-curvature line: Miami 117.6 s against 116.99 s).
-local LINE_VERSION = 9
+local LINE_VERSION = 10
 
 -- Smoothing slider (0..1): what lineopt gets. The cost of a wavy line (M.SMOOTH there: 1, 32 at the middle, 1000) and how
 -- far apart the control points are (tol 0.1, 0.2, 0.4 m; at least 10, 15, 20 m).
