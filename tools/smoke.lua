@@ -95,6 +95,24 @@ if PROTECTED then
   ac.INIConfig = { carData = function() return nil end }
   ac.DataLUT11 = { carData = function() return nil end }
 end
+-- CARLINE_AERO: the game reports ClA 2.8 and CdA 1.0. =bad: the car's aero.ini gives no sensible drag, so those must be
+-- used. =good: the file is fine, so it must be used and the game's ignored. =wrong: like bad, but the game's values say
+-- lift where the tyres show downforce: neither must be used.
+local AERO = os.getenv and os.getenv('CARLINE_AERO')
+if AERO then
+  local sign = AERO == 'wrong' and 1 or -1
+  local wings = setmetatable({ [0] = { cl = sign * 1.8, cd = 0.6 }, { cl = sign * 1.0, cd = 0.4 } }, { __len = function() return 2 end })
+  ac.getCarPhysics = function() return { isAvailable = true, wings = wings } end
+  car.mass = 1100
+  local wheel = setmetatable({}, { __index = function(_, k)
+    if k == 'load' then return (1100 * 9.81 + 0.5 * 1.225 * (car.speedKmh / 3.6) ^ 2 * 2.8) / 4 end
+  end })
+  car.wheels = { [0] = wheel, wheel, wheel, wheel }
+  if AERO ~= 'good' then
+    local real = ac.INIConfig.carData
+    ac.INIConfig = { carData = function(i, name) if name == 'aero.ini' then return nil end return real(i, name) end }
+  end
+end
 -- CARLINE_BANK=<metres> makes the fake road wavy across z, so the line has banking to follow: the surface is at
 -- y = BANK * sin(0.04 * z), a slope of up to 0.04 * BANK per metre (the app reads it with rays 1.5 m to each side
 -- of every point; BANK=3 gives 0.12). A plain tilted plane would leave the rays' reach a few metres in, and a
@@ -327,6 +345,18 @@ if PROTECTED then
   print(string.format('    protected car: %.2f g at 90 km/h, top speed %.0f km/h', lat, vt))
   if lat < 1.5 or lat > 1.95 then error('protected car: grip out of range') end
   if math.abs(vt - 280) > 10 then error('protected car: top speed out of range') end
+end
+
+if AERO then
+  local St2 = require('cl_state')
+  local i, log = St2.model.info, tostring(__carlineLog)
+  local want = ({ good = 'used: file', bad = 'used: game', wrong = 'neither makes sense' })[AERO]
+  if not log:find(want, 1, true) then error('aero: not in the log: ' .. want) end
+  local cla = i.claF + i.claR
+  print(string.format('    aero %s: ClA %.2f, CdA %.2f, top speed %.0f km/h', AERO, cla, i.cda, St2.model.vTop * 3.6))
+  if AERO == 'bad' and (math.abs(cla - 2.8) > 0.01 or math.abs(i.cda - 1.0) > 0.01) then error('aero: the game values were not used') end
+  if AERO == 'good' and (cla > 1 or i.aeroLive) then error('aero: the file was not used') end
+  if AERO == 'wrong' and i.aeroLive then error('aero: values against the tyre load were used') end
 end
 
 if WORKER then

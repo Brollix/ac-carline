@@ -27,7 +27,7 @@ if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%GOLD%" mkdir "%GOLD%"
 del /q "%OUT%\*" 2>nul
 
-rem the ten scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
+rem the thirteen scenarios in parallel (each takes ~1 minute); each process inherits the variables of the moment
 set "CARLINE_MARKS="
 set "CARLINE_WET="
 set "CARLINE_WET_LATER="
@@ -70,6 +70,13 @@ call :launch worker ks_mazda_miata
 set CARLINE_WORKER=dead
 call :launch workerdead ks_mazda_miata
 set "CARLINE_WORKER="
+set CARLINE_AERO=bad
+call :launch aerobad ks_mazda_miata
+set CARLINE_AERO=good
+call :launch aerogood ks_mazda_miata
+set CARLINE_AERO=wrong
+call :launch aerowrong ks_mazda_miata
+set "CARLINE_AERO="
 
 :wait
 if not exist "%OUT%\solo.done" goto :sleep
@@ -82,6 +89,9 @@ if not exist "%OUT%\crash.done" goto :sleep
 if not exist "%OUT%\protected.done" goto :sleep
 if not exist "%OUT%\worker.done" goto :sleep
 if not exist "%OUT%\workerdead.done" goto :sleep
+if not exist "%OUT%\aerobad.done" goto :sleep
+if not exist "%OUT%\aerogood.done" goto :sleep
+if not exist "%OUT%\aerowrong.done" goto :sleep
 goto :compare
 :sleep
 ping -n 3 127.0.0.1 >nul
@@ -89,7 +99,7 @@ goto :wait
 
 :compare
 set "BAD=0"
-for %%n in (solo car2 wet probe bank lift crash protected worker workerdead) do (
+for %%n in (solo car2 wet probe bank lift crash protected worker workerdead aerobad aerogood aerowrong) do (
     if /i "%~1"=="update" (
         copy /y "%OUT%\%%n.txt" "%GOLD%\%%n.txt" >nul
         echo saved     %%n
@@ -98,7 +108,7 @@ for %%n in (solo car2 wet probe bank lift crash protected worker workerdead) do 
     )
 )
 rem a smoke run that died with an error is not "same" either: it shows because the OK line is missing
-for %%n in (solo car2 wet probe bank lift crash protected worker workerdead) do (
+for %%n in (solo car2 wet probe bank lift crash protected worker workerdead aerobad aerogood aerowrong) do (
     findstr /b /c:"OK  " "%OUT%\%%n.txt" >nul || (echo FAILED    %%n: no OK line, see %OUT%\%%n.txt & set "BAD=1")
 )
 exit /b %BAD%

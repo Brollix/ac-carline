@@ -117,6 +117,7 @@ end
 ---------------------------------------------------------------------------
 
 -- The low side (20th percentile) of 203 cars with readable data, by kind; GT3 braking from sessions with URD cars.
+M.CDA_MIN = 0.30      -- m^2: less drag than this in a car's data means it was not understood
 M.KINDS = {
   top         = { lat = { 1.60, 0.00025 }, brk = { 1.60, 0.00030 }, vTop = 330 },   -- formula cars and prototypes
   gt3         = { lat = { 1.41, 0.00012 }, brk = { 1.30, 0.00012 }, vTop = 285 },
@@ -156,6 +157,14 @@ end
 -- Fits { g0, k } to obs = { { v (m/s), g }, ... }, starting from prior. What is seen in one corner moves the whole curve,
 -- each part as far as the data tells tyres from downforce. A reading far above the rest (kerb, bump) counts little, and
 -- one below the prior says nothing (the driver was not at the limit).
+-- Grip a protected car starts from, {g0, k}: that of its kind, with the downforce the game reports for this very car if
+-- known. 0.75: tyres grip less the more they are loaded (readable GT3 cars gain about that much of it).
+function M.withAero(base, cla, mass)
+  if not cla or not mass then return base end
+  local k = 0.75 * base[1] * 0.5 * 1.2 * cla / (mass * G)
+  return { base[1], clamp(k, base[2] * 0.5, math.max(base[2] * 2, 0.00005)) }
+end
+
 function M.fitGrip(prior, obs)
   local V2 = 2500          -- (50 m/s)^2: puts k on the scale of g0
   local a0, b0 = prior[1], prior[2] * V2
@@ -321,6 +330,15 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
         cda = cda + cd * area
       end
     end
+  end
+  -- The file comes first. If it gives a drag no car has (203 cars checked: 0.46 to 1.41 m^2), its wings were not
+  -- understood (rss_gtm_furiano_96_v6: -0.05, and 432 km/h of top speed) and what the game reports while driving is used.
+  info.fileCla, info.fileCda = claF + claR, cda
+  info.aeroBad = not generic and cda < M.CDA_MIN
+  if info.aeroBad and opts.aeroLive then
+    local a = opts.aeroLive
+    claF, claR, cda = a.cla * a.front, a.cla * (1 - a.front), a.cda
+    info.aeroLive = true
   end
   info.claF, info.claR, info.cda = claF, claR, cda
   local rho = opts.airDensity or 1.225

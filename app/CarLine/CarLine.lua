@@ -680,7 +680,10 @@ local function genFit(desc)
     table.sort(out, function(x, y) return x[1] < y[1] end)
     return out
   end
-  desc.lat, desc.brk = CarModel.fitGrip(kind.lat, obs(GEN.L)), CarModel.fitGrip(kind.brk, obs(GEN.B))
+  local cla = PAL.aeroLive and PAL.aeroLive.cla
+  local mass = desc.mass and desc.mass + 100 or PAL.aeroLive and PAL.aeroLive.mass
+  desc.lat = CarModel.fitGrip(CarModel.withAero(kind.lat, cla, mass), obs(GEN.L))
+  desc.brk = CarModel.fitGrip(CarModel.withAero(kind.brk, cla, mass), obs(GEN.B))
 end
 
 -- Returns true if the model changed (force: rebuild even if nothing changed)
@@ -690,6 +693,7 @@ function rebuildModel(car, force)
   local key = inputsKey(o)
   if key == modelKey and not force then return false end
   modelKey, St.modelInputs = key, o
+  o.aeroLive = PAL.aeroLive
   local ok, m, e = pcall(CarModel.build, carSource(), o)
   if ok and m and m.info.generic then
     o.protected = genDescribe()
@@ -731,9 +735,12 @@ function loadCalibration()
   CAL.latB, CAL.brakeB = {}, {}
   SEEN_LAT, SEEN_BRK = {}, {}
   GEN.L, GEN.B, GEN.desc = {}, {}, nil
+  PAL.aeroLive, PAL.aeroSum, PAL.aeroLogged = nil, nil, nil
   local text = readFile(calPath())
   local ver = text and text:sub(1, 2)
   if ver == 'v2' or ver == 'v3' then
+    local cla, cda, front, mass = text:match('W;([%d%.%-]+);([%d%.]+);([%d%.]+);([%d%.]+)')
+    if cla then PAL.aeroLive = { cla = tonumber(cla), cda = tonumber(cda), front = tonumber(front), mass = tonumber(mass) } end
     for kind, b, g in text:gmatch('([XY]);(%d+);([%d%.]+)') do
       g = math.min(8, tonumber(g) or 0)
       GEN[kind == 'X' and 'L' or 'B'][tonumber(b)] = { a = g, b = g, at = -99 }
@@ -748,6 +755,8 @@ end
 
 local function saveCalibration()
   local t = { 'v3' }
+  local a = PAL.aeroLive      -- downforce and drag as the game reported them (PAL.trackAero)
+  if a then t[2] = string.format('W;%.3f;%.3f;%.3f;%.0f', a.cla, a.cda, a.front, a.mass) end
   for b, r in pairs(CAL.latB or {}) do t[#t + 1] = string.format('L;%d;%.4f', b, r) end
   for b, r in pairs(CAL.brakeB or {}) do t[#t + 1] = string.format('B;%d;%.4f', b, r) end
   for b, o in pairs(GEN.L) do if o.b > 0 then t[#t + 1] = string.format('X;%d;%.3f', b, o.b) end end
@@ -804,13 +813,93 @@ local function raiseBuckets(seen, into)
   return changed, top
 end
 
--- Raises the model, at the speeds where the car did more than it predicts. Returns true if it changed.
-function applyCalibration()
-  if not St.model then return false end
+-- Call before changing the car model, and what it returns after. What the model now gives was partly learned by the
+-- corners already, from the same g-forces: it is taken out of them, or the same pass counts twice and the line ends up
+-- faster than anything the car has done.
+local function keepCorners()
   local lat0, brk0 = {}, {}
   -- compared at the speed the corner has been taken at, which may still be above the one drawn
   local function at(c) return math.max(VT[c.m] or 0, c.bestV or 0, c.pend and c.pend.pass.minV < 1e8 and c.pend.pass.minV or 0) end
   for i, c in ipairs(St.CORN) do lat0[i], brk0[i] = latAcc(at(c)), brakeAcc(at(c)) end
+  return function()
+    for i, c in ipairs(St.CORN) do
+      local v = at(c)
+      local ql, qb = lat0[i] / math.max(0.1, latAcc(v)), brk0[i] / math.max(0.1, brakeAcc(v))
+      local function less(x, q) return x > 1 and math.max(1, x * q) or x end
+      c.mult, c.bmult = less(c.mult, ql), less(c.bmult or 1, qb)
+      local pd = c.pend
+      if pd then pd.m0, pd.m1, pd.b0, pd.b1 = less(pd.m0, ql), less(pd.m1, ql), less(pd.b0, qb), less(pd.b1, qb) end
+    end
+  end
+end
+
+-- Downforce and drag as the game reports them (ac.getCarPhysics: cl and cd of every wing, area included, cl negative for
+-- downforce), averaged over 4 s of driving fast and straight. Only a fallback: used when the car's data can't be read or
+-- makes no sense (info.aeroBad in carmodel.lua). The load on the tyres must agree with it. Returns true if the model
+-- changed. Written once to carline.log next to the file's values, also when these are the ones used.
+PAL.AERO_T = 4
+function PAL.trackAero(car, dt)
+  if not St.model or PAL.aeroOff or type(ac.getCarPhysics) ~= 'function' then return false end
+  local info = St.model.info
+  local wanted = info.generic or info.aeroBad
+  if PAL.aeroLogged and not (wanted and os.clock() - PAL.aeroLogged > 60) then return false end
+  local acc = field(car, 'acceleration')
+  if St.v < 33 or not acc or math.abs(acc.x) > 0.4 or (field(car, 'brake') or 0) > 0.05 or field(car, 'drsActive') == true then return false end
+  local ph = ac.getCarPhysics(0)
+  if not ph or field(ph, 'isAvailable') == false then return false end
+  local wings = field(ph, 'wings')
+  if not wings then PAL.aeroOff = true return false end
+  local cl, cd, n = 0, 0, #wings
+  for i = 0, n - 1 do cl, cd = cl - wings[i].cl, cd + wings[i].cd end
+  local fz, wh = 0, field(car, 'wheels')
+  for i = 0, 3 do
+    local x = wh and field(wh[i], 'load')
+    fz = type(x) == 'number' and fz and fz + x or nil
+  end
+  local s = PAL.aeroSum or { t = 0, cl = 0, cd = 0, fz = 0, q = 0, lf = 0, lr = 0 }
+  PAL.aeroSum = s
+  local function add(k, x) s[k] = s[k] + (type(x) == 'number' and x or 0) * dt end
+  s.t = s.t + dt
+  add('cl', cl) add('cd', cd) add('fz', fz) add('q', 0.5 * (St.modelInputs and St.modelInputs.airDensity or 1.225) * St.v * St.v)
+  add('lf', field(car, 'aeroLiftFront')) add('lr', field(car, 'aeroLiftRear'))
+  if s.t < PAL.AERO_T then return false end
+  PAL.aeroSum = nil
+  local mass = field(car, 'mass')
+  if type(mass) ~= 'number' or mass < 200 then mass = info.mass end
+  local a = { cla = s.cl / s.t, cda = s.cd / s.t, front = info.cg or 0.5, mass = mass }
+  local lf, lr = s.lf / s.t, s.lr / s.t
+  if lf * lr > 0 then a.front = math.min(0.8, math.max(0.2, lf / (lf + lr))) end
+  local byLoad = s.fz > 0 and (s.fz - mass * G * s.t) / s.q or nil
+  local good = n > 0 and a.cda > CarModel.CDA_MIN and a.cda < 4 and a.cla > -1 and a.cla < 12
+    and (not byLoad or math.abs(byLoad - a.cla) < 1 + 0.3 * math.abs(a.cla))
+  if not PAL.aeroLogged then
+    Log.write('info', string.format('aero of %s: file ClA %.2f CdA %.2f | game ClA %.2f CdA %.2f (%d wings, front %.2f, lift %.3f/%.3f, drag %s, ClA from tyre load %s) | used: %s',
+      St.carId, info.fileCla or 0, info.fileCda or 0, a.cla, a.cda, n, a.front, lf, lr, tostring(field(car, 'aeroDrag')),
+      byLoad and string.format('%.2f', byLoad) or 'n/a', not wanted and 'file' or good and 'game' or 'neither makes sense'))
+  end
+  PAL.aeroLogged = os.clock()
+  if not (wanted and good) then return false end
+  local old = PAL.aeroLive
+  if old and math.abs(a.cla - old.cla) < 0.12 * math.max(1, math.abs(old.cla)) and math.abs(a.cda - old.cda) < 0.12 * old.cda then return false end
+  local after = keepCorners()
+  PAL.aeroLive = a
+  if info.generic then
+    genFit(genDescribe())
+  elseif not old then
+    CAL.latB, CAL.brakeB, SEEN_LAT, SEEN_BRK = {}, {}, {}, {}      -- measured against a model without its downforce
+  end
+  rebuildModel(car, true)
+  if not St.model then return false end
+  after()
+  saveCalibration()
+  setMsg('Downforce of this car read from the game')
+  return true
+end
+
+-- Raises the model, at the speeds where the car did more than it predicts. Returns true if it changed.
+function applyCalibration()
+  if not St.model then return false end
+  local after = keepCorners()
   local cl, cb, tl, tb
   if St.model.info.generic then
     local d = genDescribe()
@@ -830,16 +919,7 @@ function applyCalibration()
     cb, tb = raiseBuckets(SEEN_BRK, CAL.brakeB)
   end
   if not (cl or cb) then return false end
-  -- What the model now gives was partly learned by the corners already, from the same g-forces: take it out of
-  -- them, or the same pass counts twice and the line ends up faster than anything the car has done.
-  for i, c in ipairs(St.CORN) do
-    local v = at(c)
-    local ql, qb = lat0[i] / math.max(0.1, latAcc(v)), brk0[i] / math.max(0.1, brakeAcc(v))
-    local function less(x, q) return x > 1 and math.max(1, x * q) or x end
-    c.mult, c.bmult = less(c.mult, ql), less(c.bmult or 1, qb)
-    local pd = c.pend
-    if pd then pd.m0, pd.m1, pd.b0, pd.b1 = less(pd.m0, ql), less(pd.m1, ql), less(pd.b0, qb), less(pd.b1, qb) end
-  end
+  after()
   saveCalibration()
   if St.model.info.generic then
     local v = 150 / 3.6
@@ -2532,6 +2612,9 @@ local function update(dt)
     vPrevAcc = St.v
     if St.v > St.vTopSeen then St.vTopSeen = St.v end
     trackCalibration(car, St.frameDt)
+    local okA, newAero = pcall(PAL.trackAero, car, St.frameDt)
+    if not okA then PAL.aeroOff = true Log.write('warn', 'aero from the game not available: ' .. tostring(newAero))
+    elseif newAero then PAL.later(true) end
     pcall(PAL.trackSlip, car, St.frameDt)
     pcall(PAL.rewet)
     if S.probe then pcall(PAL.surfaceProbe, car) end
