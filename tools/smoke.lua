@@ -461,6 +461,26 @@ for _, last in ipairs({ -1.5, 0.4, 3.6 }) do
   end
 end
 
+-- Braking later than the line teaches it by how much; a few km/h over it near the apex, or a corner taken slowly, don't
+do
+  local St2 = require('cl_state')
+  local f = St2.hooks.brakeFactor
+  local N, VP, keep = St2.N, St2.VP, {}
+  local c = { m = 300, zsOff = 60 }
+  local t0 = 30
+  for k = -60, 0 do keep[k] = VP[300 + k] VP[300 + k] = math.sqrt(t0 ^ 2 + 2 * 10 * 2 * -k) end
+  local function pass(minV, dec, from)
+    local v = {}
+    for k = -60, -1 do if k >= -from then v[k] = math.sqrt(minV ^ 2 + 2 * dec * 2 * -k) end end
+    return { minV = minV, vrec = v }
+  end
+  local q = f(c, pass(30, 12, 50), t0)
+  if math.abs(q - 1.2) > 0.01 then error('braking: 20% harder read as x' .. q) end
+  if f(c, pass(25, 16, 50), t0) ~= 1 then error('braking: learned from a corner taken slowly') end
+  if f(c, pass(30, 14, 6), t0) ~= 1 then error('braking: learned from the last metres before the apex') end
+  for k = -60, 0 do VP[300 + k] = keep[k] end
+end
+
 -- Your own line is taken after two clearly faster passes in a real corner, never with the line locked nor where the car
 -- is flat out; making the line again drops it and keeps the speeds learned
 do

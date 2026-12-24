@@ -1053,7 +1053,7 @@ local function deserialize(text)
       c.aiBestT = tonumber(f[11]) or 0
       c.useOwn = f[12] == '1'
       c.ownStart = tonumber(f[13]) or 0
-      c.bmult = tonumber(f[14]) or 1
+      c.bmult = math.min(1.3, tonumber(f[14]) or 1)     -- up to 1.5 before: see LRN.brakeFactor
     elseif f[1] == 'A' and f[2] and f[3] then
       St.vTopSeen = tonumber(f[2]) or 0
       local b = 0
@@ -1377,27 +1377,34 @@ function LRN.raised(c, m0, v)
   return math.max(m0, m0 + (math.min(1.50, PAL.need(c, v) * 1.01) - m0) * LRN.CORNER)
 end
 
+-- How much harder than the line the car braked for this corner: the middle value over the points of the ramp where it was
+-- above the line. It used to be the single highest one, also right before the apex, where the line hardly brakes any more
+-- and a car a few km/h over it looked like braking 50% harder (spa, lotus_exos_125: x1.500 in a corner taken 15 km/h under
+-- the line). A pass that took the corner well under the line's speed says nothing: it braked for a slower corner.
+LRN.BRAKE_TOP = 1.3
+function LRN.brakeFactor(c, p, t0)
+  if p.minV < t0 * 0.93 then return 1 end
+  local qs = {}
+  for k = -c.zsOff, -1 do
+    local vk, vpj = p.vrec[k], VP[idx(c.m + k)]
+    local den = vpj * vpj - t0 * t0
+    if vk and vpj > t0 * 1.2 and den > 100 and vk > vpj then qs[#qs + 1] = (vk * vk - p.minV * p.minV) / den end
+  end
+  if #qs < 4 then return 1 end
+  table.sort(qs)
+  return qs[math.floor((#qs + 1) / 2)]
+end
+
 -- Starts (or restarts) the provisional update of corner c from what pass p has shown. True if it changed.
 function LRN.provisional(c, p)
   local t0, m0, b0 = VT[c.m], c.mult, c.bmult or 1
   local m1, b1 = m0, b0
   local r = p.minV / t0
   if r >= 1.0 then m1 = LRN.raised(c, m0, p.minV) end
-  local q = 1
-  for k = -c.zsOff, -1 do
-    local vk = p.vrec[k]
-    if vk then
-      local vpj = VP[idx(c.m + k)]
-      local den = vpj * vpj - t0 * t0
-      if vpj > t0 * 1.10 and den > 100 and vk > vpj then
-        local qq = (vk * vk - p.minV * p.minV) / den
-        if qq > q then q = qq end
-      end
-    end
-  end
+  local q = LRN.brakeFactor(c, p, t0)
   if q > 1.02 then
     local s = c.shown
-    b1 = math.max(b0, math.min(1.5, s and s.bm * q * s.brk / math.max(0.1, brakeAcc(s.v)) or b0 * q))
+    b1 = math.max(b0, math.min(LRN.BRAKE_TOP, s and s.bm * q * s.brk / math.max(0.1, brakeAcc(s.v)) or b0 * q))
   end
   if m1 == m0 and b1 == b0 then return false end
   c.pend = { m0 = m0, b0 = b0, m1 = m1, b1 = b1, t0 = t0, w = LRN.W_APEX, pass = p }
@@ -1475,8 +1482,8 @@ local function evaluatePass(p)
       for o = -(c.infL or 0), (c.infR or 0) do vLine = math.min(vLine, VP[idx(c.m + o)]) end
       local gLine, rLine = St.model.gearFor(vLine)
       local gYou, rYou = St.model.gearFor(p.minV)
-      Log.write('gear', string.format('C%d: marker %s (line apex %.0f km/h, %.0f rpm) | you: min %.0f km/h, in gear %s | model at your min: %s (%.0f rpm)%s',
-        c.id, tostring(gLine), vLine * 3.6, rLine or 0, p.minV * 3.6, tostring(p.gear), tostring(gYou), rYou or 0,
+      Log.write('gear', string.format('C%d: marker %s (line apex %.0f km/h, %.0f rpm) | you: min %.0f km/h, in gear %s | model at your min: %s (%.0f rpm) | learned: corner x%.3f, braking x%.3f%s',
+        c.id, tostring(gLine), vLine * 3.6, rLine or 0, p.minV * 3.6, tostring(p.gear), tostring(gYou), rYou or 0, c.mult, c.bmult or 1,
         (p.off or p.spin) and ' | off/spin' or ''))
     end)
   end
@@ -3181,6 +3188,7 @@ St.hooks.buildGeometry = buildGeometry
 St.hooks.computeProfile = computeProfile
 St.hooks.recomputeAll = recomputeAll
 St.hooks.applyGM = applyGM
+St.hooks.brakeFactor = LRN.brakeFactor
 St.hooks.gripLimited = PAL.gripLimited
 St.hooks.judgeLine = judgeLine      -- for tools/smoke.lua
 St.hooks.trackCalibration, St.hooks.applyCalibration = trackCalibration, applyCalibration      -- for tools/smoke.lua

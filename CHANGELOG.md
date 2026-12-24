@@ -28,6 +28,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Line | One braking zone per turn. A turn with two slow points went red, let go and went red again; if there is no room to gain 10 km/h between them, the line now asks to brake once and hold (fn_imola: 10-12 such places per lap down to 1-2) |
 | Learning | A car touching the ground or a kerb is no longer taken for a crash (Oschersleben C9: the corner lost 8% of its speed lap after lap without a crash). It has to lose speed too |
 | Car model | Cars whose downforce makes no sense in the file nor in the game (RSS GT cars with their own physics) get it from the load on the tyres, once two readings agree |
+| Learning | How hard you brake is read from the whole braking zone, not from its single highest point, and not from a corner taken slowly. It could ask for 50% more braking than the car has shown; now 30% at most |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---
