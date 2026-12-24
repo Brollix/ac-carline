@@ -561,7 +561,7 @@ do
 
 local modelKey = nil
 local CAL_MAX = 1.30                 -- calibration never raises the model more than this
-local SEEN_LAT, SEEN_BRK = {}, {}    -- highest sustained g reached per 10 km/h (m/s^2), this session
+local SEEN_LAT, SEEN_BRK = {}, {}    -- what the car did over its model per 10 km/h, this session (see genNote)
 local latF, brkF = 0, 0              -- filtered lateral g and braking deceleration
 
 local function carSource()
@@ -652,6 +652,7 @@ end
 
 -- Protected cars (data.acd not readable; see M.KINDS in carmodel.lua): what the car was seen doing, per 10 km/h, in g on
 -- a flat road at full grip. The second best of readings at least 5 s apart, so one kerb or bump alone teaches nothing.
+-- Cars with readable data keep the same kind of readings, as a ratio to their model (SEEN_LAT, SEEN_BRK).
 local GEN = { L = {}, B = {} }
 
 local function genDescribe()
@@ -722,19 +723,22 @@ end
 
 local function calPath() return dataFolder() .. '/calib_' .. sanitize(St.carId) .. '.txt' end
 
--- calib_<car>.txt: "v2", then one row per seen speed bucket: L;<bucket>;<ratio> (lateral) or B;<bucket>;<ratio> (braking).
+-- calib_<car>.txt: "v3", then one row per seen speed bucket: L;<bucket>;<ratio> (lateral) or B;<bucket>;<ratio> (braking).
 -- The old file (two numbers, one factor for every speed) is ignored: it was the flat factor described at PAL.calRatio.
+-- So are the L and B rows of "v2": they were the single highest reading ever, banking included, and a car that had them
+-- got a line about 12% faster in slow corners than its data gives. Its X and Y rows (protected cars) are still good.
 function loadCalibration()
   CAL.latB, CAL.brakeB = {}, {}
   SEEN_LAT, SEEN_BRK = {}, {}
   GEN.L, GEN.B, GEN.desc = {}, {}, nil
   local text = readFile(calPath())
-  if text and text:sub(1, 2) == 'v2' then
+  local ver = text and text:sub(1, 2)
+  if ver == 'v2' or ver == 'v3' then
     for kind, b, g in text:gmatch('([XY]);(%d+);([%d%.]+)') do
       g = math.min(8, tonumber(g) or 0)
       GEN[kind == 'X' and 'L' or 'B'][tonumber(b)] = { a = g, b = g, at = -99 }
     end
-    for kind, b, r in text:gmatch('([LB]);(%d+);([%d%.]+)') do
+    for kind, b, r in (ver == 'v3' and text or ''):gmatch('([LB]);(%d+);([%d%.]+)') do
       local ratio = math.min(CAL_MAX, math.max(1, tonumber(r) or 1))
       if kind == 'L' then CAL.latB[tonumber(b)] = ratio else CAL.brakeB[tonumber(b)] = ratio end
     end
@@ -743,7 +747,7 @@ function loadCalibration()
 end
 
 local function saveCalibration()
-  local t = { 'v2' }
+  local t = { 'v3' }
   for b, r in pairs(CAL.latB or {}) do t[#t + 1] = string.format('L;%d;%.4f', b, r) end
   for b, r in pairs(CAL.brakeB or {}) do t[#t + 1] = string.format('B;%d;%.4f', b, r) end
   for b, o in pairs(GEN.L) do if o.b > 0 then t[#t + 1] = string.format('X;%d;%.3f', b, o.b) end end
@@ -773,30 +777,28 @@ function trackCalibration(car, dt)
   local brk = field(car, 'brake') or 0
   brkF = brkF + ((brk > 0.5 and math.max(0, -St.accSmooth) or 0) - brkF) * k
   local b = math.floor(St.v * 3.6 / 10)
+  -- without what the banking, a compression or the slope add (the profile adds them again)
+  local kv, sn = PAL.KV and PAL.KV[St.ci] or 0, PAL.SN and PAL.SN[St.ci] or 0
+  local lat = (latF - math.max(0, PAL.bankTmp and PAL.bankTmp[St.ci] or 0)) / math.max(0.8, 1 + St.v * St.v * math.max(0, kv) / G)
+  local slow = brkF - G * math.max(0, sn)
   if St.model.info.generic then
-    -- only on a dry road, without what the banking, a compression or the slope add (the profile adds them again)
-    if (St.modelInputs and St.modelInputs.water or 0) > 0.02 then return end
+    if (St.modelInputs and St.modelInputs.water or 0) > 0.02 then return end      -- only on a dry road
     local grip = math.max(0.5, St.model.info.gripUsed or 1)
-    local kv, sn = PAL.KV and PAL.KV[St.ci] or 0, PAL.SN and PAL.SN[St.ci] or 0
-    local lat = (latF - math.max(0, PAL.bankTmp and PAL.bankTmp[St.ci] or 0)) / math.max(0.8, 1 + St.v * St.v * math.max(0, kv) / G)
     if lat > 0.5 * G then genNote(GEN.L, b, lat / G / grip) end
-    if brkF > 0.5 * G then genNote(GEN.B, b, (brkF - G * math.max(0, sn)) / G / grip) end
+    if brkF > 0.5 * G then genNote(GEN.B, b, slow / G / grip) end
     return
   end
-  if latF > (SEEN_LAT[b] or 0) and latF < St.model.lat(St.v) * CAL_MAX then SEEN_LAT[b] = latF end
-  if brkF > (SEEN_BRK[b] or 0) and brkF < St.model.brake(St.v) * CAL_MAX then SEEN_BRK[b] = brkF end
+  local rl, rb = lat / math.max(1, St.model.lat(St.v)), slow / math.max(1, St.model.brake(St.v))
+  if rl > 0.5 and rl < CAL_MAX then genNote(SEEN_LAT, b, rl) end
+  if rb > 0.5 and rb < CAL_MAX then genNote(SEEN_BRK, b, rb) end
 end
 
 -- Per speed bucket: what the car was seen doing against what the model says there. Only buckets where it did more.
-local function raiseBuckets(seen, fn, into)
+local function raiseBuckets(seen, into)
   local changed, top = false, 1
-  for b, a in pairs(seen) do
-    local m = fn((b + 0.5) * 10 / 3.6)
-    if m > 1 then
-      local r = math.min(CAL_MAX, a / m)
-      if r > (into[b] or 1) + 0.01 then into[b], changed = r, true end
-      top = math.max(top, into[b] or 1)
-    end
+  for b, o in pairs(seen) do
+    if o.b > (into[b] or 1) + 0.01 then into[b], changed = o.b, true end
+    top = math.max(top, into[b] or 1)
   end
   if changed then PAL.calBases[into] = nil end
   return changed, top
@@ -824,8 +826,8 @@ function applyCalibration()
     rebuildModel(ac.getCar(0), true)
     if not St.model then return false end
   else
-    cl, tl = raiseBuckets(SEEN_LAT, St.model.lat, CAL.latB)
-    cb, tb = raiseBuckets(SEEN_BRK, St.model.brake, CAL.brakeB)
+    cl, tl = raiseBuckets(SEEN_LAT, CAL.latB)
+    cb, tb = raiseBuckets(SEEN_BRK, CAL.brakeB)
   end
   if not (cl or cb) then return false end
   -- What the model now gives was partly learned by the corners already, from the same g-forces: take it out of
@@ -2992,6 +2994,7 @@ St.hooks.buildGeometry = buildGeometry
 St.hooks.computeProfile = computeProfile
 St.hooks.recomputeAll = recomputeAll
 St.hooks.applyGM = applyGM
+St.hooks.trackCalibration, St.hooks.applyCalibration = trackCalibration, applyCalibration      -- for tools/smoke.lua
 St.hooks.brakeShift = brakeShift
 St.hooks.saveLearning = saveLearning
 St.hooks.resetCorners = resetCorners

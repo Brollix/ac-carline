@@ -18,6 +18,7 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Pace | Less cautious by default: **Normal** is now the limit the car's data gives (it was 0.95 of it; cars were measured cornering 11-22% harder than their data says) and **Aggressive** goes over it. The old default is **Cautious**. Saved default margins move to the new Normal |
 | Learning | What a car does over its data also counts, by half, at speeds it has not been seen at yet |
 | Learning | Your own trajectory no longer replaces the line where joining it would make the corner slower (at fn_imola C6, a flat-out kink, it bent the line into an S and asked for 177 km/h instead of 252). Lines already learned that way are dropped when they load |
+| Learning | A car's grip and braking over its data are only believed when seen twice, and without what the banking, a compression or a slope add. It used to keep the single highest reading ever: a GT3 had +26% grip at 80-100 km/h, and a line 12% too fast there. What cars with readable data had learned that way starts again |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

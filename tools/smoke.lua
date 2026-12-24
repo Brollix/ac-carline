@@ -335,6 +335,32 @@ if WORKER then
   if not log:find(want, 1, true) then error('worker: not in the log: ' .. want) end
 end
 
+-- Grip learning: something the car did once teaches nothing, doing it again does (and only as much as the second time)
+if not PROTECTED then
+  local St2 = require('cl_state')
+  local v0, acc0, brake0 = St2.v, car.acceleration, car.brake
+  local seen, b = St2.CAL.latB, 5
+  St2.v, car.brake = 55 / 3.6, 0
+  local function hold(x)
+    for i = 1, 60 do
+      vclock = vclock + 0.05
+      car.acceleration = vec3(i > 20 and x * St2.model.lat(St2.v) / 9.81 or 0, 0, 0)
+      St2.hooks.trackCalibration(car, 0.05)
+    end
+    vclock = vclock + 20
+    St2.hooks.applyCalibration()
+  end
+  local was = seen[b]
+  hold(1.25)
+  if seen[b] ~= was then error('grip learning: a single reading was believed') end
+  hold(1.15)
+  -- on the banked track the car stands where the road helps it: that part is not grip
+  local good = seen[b] and (BANK ~= 0 and seen[b] > 1 and seen[b] < 1.13 or BANK == 0 and math.abs(seen[b] - 1.15) < 0.02)
+  if not good then error('grip learning: a repeated reading gave ' .. tostring(seen[b])) end
+  seen[b] = was
+  St2.v, car.acceleration, car.brake = v0, acc0, brake0
+end
+
 -- Your own line: one like the line it replaces is kept, one with an S in it is not used
 do
   local St2 = require('cl_state')
