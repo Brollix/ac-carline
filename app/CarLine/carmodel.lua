@@ -186,7 +186,7 @@ function M.fitGrip(prior, obs)
       local x = o[1] * o[1] / V2
       local y = math.max(0, o[2] - a0 - b0 * x)
       local r = y - (a - a0) - (b - b0) * x
-      local w = r > 0.12 and 0.12 / r or 1
+      local w = y <= 0 and 0.3 or r > 0.12 and 0.12 / r or 1      -- under the prior it says little: the car was hardly at its limit
       saa, sab, sbb = saa + w, sab + w * x, sbb + w * x * x
       sa, sb = sa + w * y, sb + w * x * y
     end
@@ -415,7 +415,9 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
     if generic then return (gBrk[1] + gBrk[2] * v * v) * G * grip * wetSpeed(v, 0.5) end
     local fzF0, fzR0, drag = axleLoads(v)
     local ax = 1.0 * G
-    for _ = 1, 8 do
+    -- a third of the way per step: without ABS, a car limited by its rear axle jumped between two values and ended on
+    -- either of them (up to 70% off)
+    for _ = 1, 40 do
       local shift = mass * ax * h / L
       local fzF, fzR = fzF0 + shift, math.max(0, fzR0 - shift)
       local fxF = 2 * tf.muX(fzF / 2) * (fzF / 2) * grip * wetSpeed(v, 0.5)
@@ -428,7 +430,7 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
         local share = capF / (capF + capR)
         total = math.min(fxF / share, fxR / (1 - share), capF + capR)
       end
-      ax = (total * M.BRAKE_EFF + drag) / mass + M.ROLLING * G
+      ax = ax + 0.3 * ((total * M.BRAKE_EFF + drag) / mass + M.ROLLING * G - ax)
     end
     return ax
   end
@@ -465,7 +467,7 @@ local latWet = 1 - 0.25 * wetCut      -- extra loss in corners on top of the com
       local fzF, fzR = math.max(0, fzF0 - shift), fzR0 + shift
       local trac
       if driveType == 'FWD' then trac = 2 * tf.muX(fzF / 2) * (fzF / 2)
-      elseif driveType == 'AWD' then trac = 2 * tf.muX(fzF / 2) * (fzF / 2) + 2 * tr.muX(fzR / 2) * (fzR / 2)
+      elseif driveType:sub(1, 3) == 'AWD' then      -- AWD2 too trac = 2 * tf.muX(fzF / 2) * (fzF / 2) + 2 * tr.muX(fzR / 2) * (fzR / 2)
       else trac = 2 * tr.muX(fzR / 2) * (fzR / 2) end
       a = (math.min(fDrive, trac * grip * M.BRAKE_EFF) - drag) / mass - M.ROLLING * G
     end

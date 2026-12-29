@@ -219,7 +219,10 @@ local function colors()
     end
     if ui.itemClicked(ui.MouseButton.Left) then
       ui.popup(function()
-        if ui.colorPicker('##pick' .. key, S[key], PICKER_FLAGS) then buildPalette() end
+        if ui.colorPicker('##pick' .. key, S[key], PICKER_FLAGS) then
+          S[key] = rgb(S[key].r, S[key].g, S[key].b)      -- edited in place it is not saved
+          buildPalette()
+        end
       end)
     end
     ui.sameLine(0, 4)

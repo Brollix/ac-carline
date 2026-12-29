@@ -1,8 +1,9 @@
     car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.00, 150: 0.95, 200: 0.99, 250: 1.00, 280: 1.03
     braking learned down: from x2 to the real one after going straight on once
-    window: 63 lines, text hash 250827661
-    HUD: 1 lines, text hash 990461302
-OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 710, most brake markers at once 2
+    learning: survives a moved line, comes down at the limit, not from pits exits or after an off
+    window: 63 lines, text hash 588146335
+    HUD: 2 lines, text hash 673901507
+OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 712, most brake markers at once 2
     C1     125    +0%   +0m     -      -  AI     0/0  
     C2     126    +0%   +0m     -      -  AI     0/0  
     C1
@@ -21,8 +22,9 @@ OK  f1_2025_rb21B: 3 laps, speed 84-288 km/h, ui lines drawn 710, most brake mar
     log: [gear] C1: marker 3 (line apex 125 km/h, 9003 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (6073 rpm) | learned: corner x1.000, braking x1.000
     log: [gear] C2: marker 3 (line apex 127 km/h, 9135 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (6073 rpm) | learned: corner x1.000, braking x1.000
     log: [info] C1: your line is not used, it would make the corner slower
-    log: [info] C1: too late for the corner, braking now x0.897 (it was x2.000, the car did 45% of it)
-    log: [info] smooth line in <time>: lap 37.734 s (AI line 40.013 s)
-    log: [info] line tuned (main thread) in <time>: lap 36.387 s, 92 control points
-    log: [info] smooth line in <time>: lap 36.181 s (AI line 38.429 s)
-    log: [info] line tuned (main thread) in <time>: lap 36.181 s, 76 control points
+    log: [info] C1: too late for the corner, braking now x0.926 (it was x2.000, the car did 46% of it)
+    log: [info] C1: 113 km/h is what the car holds, not 125: speed now x0.867 (it was x1.000)
+    log: [info] smooth line in <time>: lap 35.374 s (AI line 37.476 s)
+    log: [info] line tuned (main thread) in <time>: lap 35.354 s, 92 control points
+    log: [info] smooth line in <time>: lap 35.130 s (AI line 37.189 s)
+    log: [info] line tuned (main thread) in <time>: lap 35.130 s, 76 control points

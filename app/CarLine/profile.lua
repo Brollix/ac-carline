@@ -89,7 +89,7 @@ end
 -- accelerate between them keep both braking zones. Only for showing: the learning uses vp as it is.
 M.HOLD = 10 / 3.6     -- m/s
 M.HOLD_M = 200        -- m between the two slow points, at most
-function M.single(out, vp, kk, dd, q, sf)
+function M.single(out, vp, kk, dd, q, sf, gm)
   local N, top = q.N, q.top
   for i = 1, N do out[i] = vp[i] end
   local held = 0
@@ -113,7 +113,7 @@ function M.single(out, vp, kk, dd, q, sf)
       local hold = math.max(out[a], out[b])
       local v, peak, dist, j = out[a], 0, 0, a
       while j ~= b and dist <= M.HOLD_M do
-        local lat = M.look(q.lat, v, top) * sf + q.bank[j]
+        local lat = (M.look(q.lat, v, top) + q.lat[0] / G * v * v * q.kv[j]) * sf * (gm and gm[j] or 1) + q.bank[j]
         local acc = M.look(q.acc, v, top) * M.circle(kk[j], v, lat) - G * q.sn[j]
         v = math.sqrt(math.max(1, v * v + 2 * acc * dd[j]))
         dist = dist + dd[j]

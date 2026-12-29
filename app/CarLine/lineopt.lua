@@ -259,7 +259,8 @@ function M.run(inp, mode, n0, report, o)
       local m = m
       local function sidx(k) return sub[((k - 1) % m) + 1] end
       for _ = 1, math.ceil(M.LEVEL_ITERS[li] * (o.iters or M.ITERS) / M.ITERS) do
-        for k = 1, m do
+        -- point to point: the ends stay on the AI line, they are not neighbours
+        for k = inp.open and 3 or 1, inp.open and m - 2 or m do
           local i = sub[k]
           local a, b, a2, b2 = sidx(k - 1), sidx(k + 1), sidx(k - 2), sidx(k + 2)
           local ax, az = PX[a] + SX[a] * n[a], PZ[a] + SZ[a] * n[a]

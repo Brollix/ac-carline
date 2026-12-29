@@ -387,14 +387,20 @@ if not PROTECTED then
     vclock = vclock + 20
     St2.hooks.applyCalibration()
   end
-  local was = seen[b]
+  local was, water0 = seen[b], St2.modelInputs.water
+  -- never in the rain: it is saved per car, for the dry road too
+  St2.modelInputs.water = 0.5
+  hold(1.2)
+  hold(1.2)
+  if seen[b] ~= was then error('grip learning: grip seen in the rain was learned for the dry road') end
+  St2.modelInputs.water = 0
   hold(1.25)
   if seen[b] ~= was then error('grip learning: a single reading was believed') end
   hold(1.15)
   -- on the banked track the car stands where the road helps it: that part is not grip
   local good = seen[b] and (BANK ~= 0 and seen[b] > 1 and seen[b] < 1.13 or BANK == 0 and math.abs(seen[b] - 1.15) < 0.02)
   if not good then error('grip learning: a repeated reading gave ' .. tostring(seen[b])) end
-  seen[b] = was
+  seen[b], St2.modelInputs.water = was, water0
   St2.v, car.acceleration, car.brake = v0, acc0, brake0
 end
 
@@ -424,6 +430,8 @@ if not PROTECTED and not AERO then
     end
   end
   info.aeroBad = true
+  local water0, kv0 = St2.modelInputs.water, St2.pal.KV
+  St2.modelInputs.water, St2.pal.KV = 0, {}        -- a dry, flat road
   zones()
   local out = {}
   for _, kmh in ipairs({ 100, 150, 200, 250, 280 }) do
@@ -433,6 +441,7 @@ if not PROTECTED and not AERO then
     if got > 1.04 then error(string.format('braking: learned %.2f of the real one at %d km/h', got, kmh)) end
     if got < (kmh <= 200 and 0.93 or 0.75) then error(string.format('braking: only %.2f of the real one at %d km/h after two zones', got, kmh)) end
   end
+  St2.modelInputs.water, St2.pal.KV = water0, kv0
   print('    car with unknown downforce, braking learned after two zones (share of the real one): ' .. table.concat(out, ', '))
   St2.v, car.brake, St2.accSmooth, info.aeroBad, St2.ci, cal.brakeB = v0, brake0, a0, bad0, ci0, seen0
 end
@@ -460,14 +469,14 @@ end
 do
   local prof = require('profile')
   local n = 600
-  local q = { N = n, top = 90, lat = {}, acc = {}, sn = {}, bank = {} }
+  local q = { N = n, top = 90, lat = {}, acc = {}, sn = {}, bank = {}, kv = {} }
   for k = 0, 90 do q.lat[k], q.acc[k] = 15, 5 end
   local function zones(gapPts)
     local vp, kk, dd, out = {}, {}, {}, {}
     for i = 1, n do
       local a, b = math.abs(i - 200), math.abs(i - 200 - gapPts)
       vp[i], kk[i], dd[i] = math.min(80, math.sqrt(40 ^ 2 + 40 * a), math.sqrt(38 ^ 2 + 40 * b)), 0, 2
-      q.sn[i], q.bank[i] = 0, 0
+      q.sn[i], q.bank[i], q.kv[i] = 0, 0, 0
     end
     prof.single(out, vp, kk, dd, q, 1)
     local lows, down = 0, true
@@ -540,7 +549,6 @@ do
     if not c1 and x.zsOff >= 25 and L.missed(x, { minV = 1, minK = 9, rec = {} }, 30, 5) then c1 = x end
   end
   local b0, soft, early, pend = c1.bmult, c1.softR, c1.early, c1.pend
-  local function real(v, share) return share * St2.model.brake(v) * St2.pal.calRatio(St2.CAL.brakeB, v) end
   local vt = 15
   local function drive(share, over)      -- share: what the car brakes, of the model. over: how far past the apex it stops slowing
     local p = { minV = vt, minK = over, rec = {}, vrec = {}, hard = {}, brakeK = -c1.zsOff }
@@ -548,7 +556,9 @@ do
     for k = over, -c1.zsOff, -1 do
       p.vrec[k], p.hard[k] = v, true
       local sn = St2.pal.SN[(c1.m + k - 1) % St2.N + 1] or 0
-      v = math.sqrt(v * v + 2 * (real(v, share) + 9.81 * sn) * 2)
+      local v1 = v
+      for _ = 1, 4 do v1 = math.sqrt(v * v + 2 * (share * (L.asked(c1, k, v) + L.asked(c1, k - 1, v1)) / 2 + 9.81 * sn) * 2) end
+      v = v1
     end
     for k = -5, 10 do p.rec[k] = 0 end
     return p
@@ -566,7 +576,7 @@ do
   L.brakeDown(c1, missed, vt, true)
   if c1.bmult > 1.3 then error('missed corner: braking still x' .. c1.bmult) end
   for _ = 1, 6 do L.brakeDown(c1, drive(0.9, 0), vt, false) end
-  local want = 0.9 / require('cl_cfg').S.brakeSafety
+  local want = 0.9
   if math.abs(c1.bmult / want - 1) > 0.05 then error(string.format('braking down: x%.3f, the car does x%.3f', c1.bmult, want)) end
   c1.bmult, c1.softR = 1, nil
   L.brakeDown(c1, drive(0.6, 0), vt, false)
@@ -577,6 +587,91 @@ do
   if c1.bmult ~= 1 then error('braking down: learned from soft braking') end
   c1.bmult, c1.softR, c1.early, c1.pend = b0, soft, early, pend
   print('    braking learned down: from x2 to the real one after going straight on once')
+
+  -- the audit of 0.8.1-test12: what a pass may teach, and what must survive a line made again
+  local pal, hk = St2.pal, St2.hooks
+  local keepText = hk.serialize()
+  hk.applyGM()
+  hk.computeProfile()        -- the line of the car model as it is now
+  local m1, v0 = c1.mult, St2.VT[c1.m]
+  -- a corner speed learned too high comes down in two passes with the tyres at their limit, never from one or from a slow lap
+  local function slow(lim)
+    local p = { minV = v0 * 0.9, minK = 0, vrec = {}, lim = {}, rec = {} }
+    for k = -5, 5 do p.vrec[k], p.lim[k] = v0 * 0.9, lim end
+    return p
+  end
+  c1.slowV = nil
+  if L.cornerDown(c1, slow(true), v0) then error('corner speed down: learned from one pass') end
+  if not L.cornerDown(c1, slow(true), v0) or c1.mult >= m1 * 0.97 then error('corner speed down: still x' .. c1.mult) end
+  c1.mult, c1.slowV = m1, nil
+  for _ = 1, 3 do if L.cornerDown(c1, slow(false), v0) then error('corner speed down: learned from a slow lap') end end
+  -- driving at the limit does not learn the safety margin away
+  c1.shown.sf = 0.9
+  local withMargin = pal.need(c1, v0)
+  c1.shown.sf = 1
+  if math.abs(withMargin / pal.need(c1, v0) - 0.9) > 1e-6 then error('the margin is learned away') end
+
+  local car = { splinePosition = 0, speedKmh = 200, position = vec3(0, 0, 0), wheelsOutside = 0, collidedWith = -1, gas = 1, brake = 0 }
+  local ci, v, solo = St2.ci, St2.v, storage.soloOnly
+  storage.soloOnly = false      -- another car on track in CARLINE_CARS
+  local function at(k, speed)
+    St2.ci, St2.v = (c1.m + k - 1) % St2.N + 1, speed
+    car.position = St2.P[St2.ci]
+    hk.trackLearning(car)
+  end
+  -- a pass that starts past the apex (out of the pits, a new line) teaches nothing
+  St2.pass, c1.pend, c1.cool, c1.tLen = nil, nil, nil, nil
+  at(2, v0 * 1.4)
+  if St2.pass and St2.pass.c == c1 and St2.pass.valid then error('a pass from after the apex counts') end
+  St2.pass = nil
+  -- an off after the apex and then back to the pits: nothing learned stays, and the off counts
+  local other = (c1.m + math.floor(St2.N / 2)) % St2.N
+  c1.pend, c1.cool, c1.bmult = nil, nil, 1
+  for k = -c1.zsOff, 1 do at(k, math.max(12, v0 * 1.2)) end
+  if not c1.pend or c1.mult <= m1 then error(string.format('faster pass: not learned at the apex: x%.3f, it was x%.3f, valid %s, line %.1f shown %.1f gm %.3f, need %.3f', c1.mult, m1, tostring(St2.pass and St2.pass.valid), v0, c1.shown.v, c1.shown.gm, pal.need(c1, v0 * 1.2))) end
+  car.wheelsOutside = 4
+  at(2, math.max(12, v0 * 1.2))
+  car.wheelsOutside = 0
+  St2.ci = other + 1
+  hk.trackLearning(car)
+  if c1.pend or c1.mult >= m1 or (c1.cool or 0) < 1 then error('off and back to the pits: what the pass taught stayed, x' .. c1.mult) end
+  St2.pass, pal.watch = nil, nil
+  St2.ci, St2.v, storage.soloOnly = ci, v, solo
+
+  -- learning file: corners that moved 10 m keep their learning, one without a corner on this line stays in the file
+  local n, moved = 0, {}
+  for l in keepText:gmatch('[^\n]+') do
+    local a, rest = l:match('^(%d+);[%d%.]+(;.*)$')
+    if a then
+      n = n + 1
+      l = string.format('%d;1.2%02d00%s', (tonumber(a) + 5 - 1) % St2.N + 1, n % 100, rest)
+    end
+    moved[#moved + 1] = l
+  end
+  local far = nil
+  for i = 1, St2.N, 5 do
+    local ok = true
+    for _, x in ipairs(St2.CORN) do if math.abs((x.m - i + St2.N / 2) % St2.N - St2.N / 2) < 40 then ok = false end end
+    if ok then far = i break end
+  end
+  if far then moved[#moved + 1] = far .. ';1.33300;5;5;30.000;5.0000;5.0000;1;5.0000;0.0000;0.0000;0;0;1.0000;9;0' end
+  local files, load0, save0 = {}, io.load, io.save
+  local name = 'learn_'
+  io.load = function(p) if tostring(p):find(name, 1, true) then return table.concat(moved, '\n') end return load0(p) end
+  io.save = function(p, t) if tostring(p):find(name, 1, true) then files[1] = t return true end return save0(p, t) end
+  hk.loadLearning()
+  local bad = 0
+  for _, x in ipairs(St2.CORN) do if not x.lift and x.mult < 1.2 then bad = bad + 1 end end
+  hk.saveLearning()
+  io.load, io.save = load0, save0
+  if bad > 0 then error(bad .. ' corners lost their learning when the line moved 10 m') end
+  if far and not (files[1] or ''):find('\n' .. far .. ';1.33300', 1, true) then error('a learned corner missing on this line was erased from the file') end
+  moved = { keepText }
+  io.load = function(p) if tostring(p):find(name, 1, true) then return keepText end return load0(p) end
+  hk.loadLearning()
+  io.load = load0
+  hk.saveLearning()
+  print('    learning: survives a moved line, comes down at the limit, not from pits exits or after an off')
 end
 
 -- Your own line is taken after two clearly faster passes in a real corner, never with the line locked nor where the car
@@ -646,6 +741,7 @@ do
   if quads > 0 or circles > 0 then error('replay: the line is drawn') end
   if saved > 0 then error('replay: something was learned from it') end
   sim.isReplayActive = false
+  frame()
   render.quad = realQuad
 end
 -- CARLINE_PERF=1: microbenchmark of update and draw3D (the cost of the code, not of the fake car). 1500 frames

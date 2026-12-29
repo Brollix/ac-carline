@@ -37,6 +37,15 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Learning | Braking is learned both ways. It only ever went up: going straight on into a big run-off (Road America T5) counted as a fast pass, and the marker came later every lap (#4). Now a missed corner moves it earlier at once, and so do two passes braking at the limit without slowing down as much as the line asks, or three braking well before it |
 | Learning | The braking learned per corner starts again once, as the old one could be too high |
 | Car model | Downforce measured from the tyres is an average of every reading, so fast corners no longer change by 20 km/h between laps |
+| Learning | Fixes from a full review of the logic. The corner speed comes down too, without an off: two passes with the tyres at their limit and slower than the line. It no longer creeps up in every clean pass |
+| Learning | "Recompute the line", the Smoothing slider, the rain and the end of the tuning no longer erase learned corners: each one goes to the nearest corner of the new line |
+| Learning | Nothing is learned from a pass that starts past the apex (leaving the pits, a new line). Going off and back to the pits takes back what that pass taught |
+| Learning | Two corners close together no longer add up their learned speeds. The safety and braking margins are no longer learned away |
+| Learning | Rain and dry stay apart in every setup, best lap included. Grip seen in the rain or braking in a dip no longer counts as dry grip: the grip learned per car starts again once |
+| Car model | AWD2 cars drive all four wheels. The braking of cars without ABS no longer jumps between two values |
+| HUD | It no longer freezes with the line hidden, and "Next corner" is the next one, not the slowest within 800 m |
+| Markers | The gear shown is the one for this corner, not for a slower one after it |
+| Tracks | Point-to-point tracks no longer ask for a stop just before the finish |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

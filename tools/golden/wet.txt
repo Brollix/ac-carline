@@ -1,10 +1,11 @@
     car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.01, 150: 1.01, 200: 1.01, 250: 0.92, 280: 0.77
     braking learned down: from x2 to the real one after going straight on once
-    window: 64 lines, text hash 886026037
-    HUD: 2 lines, text hash 691915694
-OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 742, most brake markers at once 1
-    C1      85    +0%   +0m     -      -  AI     0/0  
-    C2      86    +0%   +0m     -      -  AI     0/0  
+    learning: survives a moved line, comes down at the limit, not from pits exits or after an off
+    window: 64 lines, text hash 602427507
+    HUD: 2 lines, text hash 395486724
+OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 741, most brake markers at once 1
+    C1      76    +0%   +0m     -      -  AI     0/0  
+    C2      77    +0%   +0m     -      -  AI     0/0  
     C1
     C2
     offsets toward +z (inside of every corner), every 40 m: 0:1.8 40:-2.3 80:-3.7 120:-3.4 160:-2.3 200:-1.0 240:-0.1 280:0.5 320:0.4 360:-0.3 400:-1.5 440:-2.9 480:-4.1 520:-4.8 560:-4.4 600:1.0 640:4.7 680:-1.7 720:-4.8 760:-4.8 800:-4.4 840:-2.2 880:2.3 920:4.5 960:4.8 1000:4.8
@@ -13,9 +14,9 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 742, most brake ma
       clear = metres between the outer tyre and the nearest track edge. slip = share of the time the worst tyre had
       ndSlip above 1.2. nd = its average. vs model = lateral g held over the model prediction (1.00 = as predicted).
       Compare the same load band across clearances: if the edge is slippery, slip and nd go up as clear goes down.
-      wet load 0.4-0.8g  clear >2.5      m     3.0 s  slip  80%  nd 5.08  lat 0.58 g  vs model 1.88
-      wet load 0.8-1.2g  clear >2.5      m     3.1 s  slip  77%  nd 4.93  lat 1.02 g  vs model 3.36
-      wet load >1.2g     clear >2.5      m    25.7 s  slip  79%  nd 5.23  lat 1.38 g  vs model 4.78
+      wet load 0.4-0.8g  clear >2.5      m     3.0 s  slip  80%  nd 5.08  lat 0.58 g  vs model 1.91
+      wet load 0.8-1.2g  clear >2.5      m     3.1 s  slip  77%  nd 4.93  lat 1.02 g  vs model 3.41
+      wet load >1.2g     clear >2.5      m    25.7 s  slip  79%  nd 5.23  lat 1.38 g  vs model 4.82
       lap 0  time 1:09.700  cornering 17 s  slip 75%  water 0.80
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.346 (wet tyre false), aquaplaning 
     log: [info] compounds ks_mazda_miata: 0=Street 90s mu 1.07; 1=Street mu 1.14
@@ -23,8 +24,6 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 742, most brake ma
     log: [info] track ks_mazda_miata__smoke_track: 1145 points, edges found, left edge on the + side (votes 0)
     log: [info] smooth line in <time>: lap 94.449 s (AI line 99.741 s)
     log: [info] line tuned (main thread) in <time>: lap 94.440 s, 92 control points
-    log: [gear] C4: marker 4 (line apex 79 km/h, 2982 rpm) | you: min 108 km/h, in gear nil | model at your min: 4 (4067 rpm) | learned: corner x1.000, braking x1.000
-    log: [info] Line updated: C4 +11 km/h
     log: [info] grip bonus on a wet road at 84 km/h (0.89 g held, 0.28 g predicted): live grip x1.05
     log: [info] grip bonus on a wet road at 84 km/h (1.31 g held, 0.28 g predicted): live grip x1.10
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.380 (wet tyre false), aquaplaning 
@@ -37,49 +36,43 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 742, most brake ma
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.398 (wet tyre false), aquaplaning 
     log: [gear] C1: marker 2 (line apex 41 km/h, 2907 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.350, braking x1.210
     log: [gear] C2: marker 3 (line apex 79 km/h, 3966 rpm) | you: min 169 km/h, in gear nil | model at your min: 5 (5185 rpm) | learned: corner x1.350, braking x1.000
-    log: [info] Line updated: C4 +4 km/h, C2 +4 km/h, C3 +2 km/h (+1 more)
-    log: [gear] C3: marker 3 (line apex 43 km/h, 2167 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.350, braking x1.210
-    log: [info] Line updated: C2 +13 km/h, C1 +8 km/h, C4 +5 km/h
+    log: [gear] C3: marker 2 (line apex 41 km/h, 2935 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.350, braking x1.210
     log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 0.25 g predicted): live grip x1.20
     log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 0.27 g predicted): live grip x1.25
     log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 0.27 g predicted): live grip x1.30
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.449 (wet tyre false), aquaplaning 
     log: [info] gear for a corner at 50 km/h: 2 (3555 rpm), 80 km/h: 3 (4007 rpm), 110 km/h: 3 (5509 rpm), 150 km/h: 5 (4598 rpm), 200 km/h: 5 (6131 rpm), 250 km/h: 5 (7
-    log: [gear] C4: marker 3 (line apex 97 km/h, 4841 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.500, braking x1.000
-    log: [info] Line updated: C3 +7 km/h, C2 +5 km/h, C4 +3 km/h (+1 more)
+    log: [gear] C4: marker 3 (line apex 79 km/h, 3966 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.350, braking x1.000
     log: [info] slip on a wet road at 93 km/h (tyre slip 1.60): live grip x1.25 [1057]
     log: [info] car model ks_mazda_miata: Street 90s, 1103 kg, mu 1.07/1.08, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.432 (wet tyre false), aquaplaning 
-    log: [gear] C1: marker 3 (line apex 53 km/h, 2642 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.358, braking x1.300
-    log: [info] Line updated: C3 +6 km/h, C2 +5 km/h, C1 +4 km/h (+1 more)
-    log: [gear] C2: marker 3 (line apex 106 km/h, 5295 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.500, braking x1.000
-    log: [info] Line updated: C3 -4 km/h, C1 -2 km/h, C4 -1 km/h (+1 more)
+    log: [gear] C1: marker 2 (line apex 41 km/h, 2907 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.500, braking x1.300
+    log: [gear] C2: marker 3 (line apex 79 km/h, 3966 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.500, braking x1.000
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.437 (wet tyre false), aquaplaning from
-    log: [gear] C3: marker 2 (line apex 54 km/h, 3817 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.457, braking x1.300
+    log: [gear] C3: marker 2 (line apex 41 km/h, 2935 rpm) | you: min 84 km/h, in gear nil | model at your min: 3 (4226 rpm) | learned: corner x1.500, braking x1.300
     log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 0.30 g predicted): live grip x1.30
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 0.454 (wet tyre false), aquaplaning from
     log: [info] gear for a corner at 50 km/h: 2 (3555 rpm), 80 km/h: 2 (5688 rpm), 110 km/h: 3 (5509 rpm), 150 km/h: 5 (4598 rpm), 200 km/h: 5 (6131 rpm), 250 km/h: 5 (7
-    log: [gear] C4: marker 3 (line apex 103 km/h, 5163 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.500, braking x1.000
-    log: [info] Line updated: C3 +4 km/h, C4 +3 km/h, C2 +3 km/h (+1 more)
+    log: [gear] C4: marker 2 (line apex 79 km/h, 5630 rpm) | you: min 171 km/h, in gear nil | model at your min: 5 (5250 rpm) | learned: corner x1.500, braking x1.000
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 1.059 (wet tyre false), aquaplaning from
     log: [info] gear for a corner at 50 km/h: 1 (5905 rpm), 80 km/h: 2 (5688 rpm), 110 km/h: 3 (5509 rpm), 150 km/h: 5 (4598 rpm), 200 km/h: 5 (6131 rpm), 250 km/h: 5 (7
     log: [info] water level changed: line for step 1 of 4 (0.38 m between the tyres and the edges)
-    log: [info] smooth line in <time>: lap 62.409 s (AI line 65.450 s)
-    log: [info] line tuned (main thread) in <time>: lap 62.368 s, 92 control points
-    log: [info] grip bonus on a wet road at 84 km/h (1.21 g held, 1.13 g predicted): live grip x1.30
+    log: [info] smooth line in <time>: lap 64.738 s (AI line 67.262 s)
+    log: [info] line tuned (main thread) in <time>: lap 64.729 s, 92 control points
+    log: [info] grip bonus on a wet road at 84 km/h (1.14 g held, 1.02 g predicted): live grip x1.30
     log: [info] slip on a wet road at 91 km/h (tyre slip 1.56): live grip x1.25 [1101]
     log: [info] car model ks_mazda_miata: Street, 1103 kg, mu 1.13/1.15, ClA -0.32, CdA 1.04, ABS false, top 173 km/h, grip used 1.019 (wet tyre false), aquaplaning from
-    log: [gear] C1: marker 2 (line apex 80 km/h, 5698 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.210
-    log: [info] Line updated: C1 +4 km/h, C2 +4 km/h
-    log: [gear] C2: marker 2 (line apex 86 km/h, 6092 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.210
-    log: [info] Line updated: C1 +1 km/h
-    log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 1.18 g predicted): live grip x1.30
-    log: [info] grip bonus on a wet road at 84 km/h (1.31 g held, 1.25 g predicted): live grip x1.30
+    log: [gear] C1: marker 2 (line apex 78 km/h, 5542 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.129, braking x1.210
+    log: [info] Line updated: C1 +6 km/h, C2 -1 km/h
+    log: [gear] C2: marker 2 (line apex 77 km/h, 5498 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.143, braking x1.210
+    log: [info] Line updated: C2 +5 km/h
+    log: [info] grip bonus on a wet road at 179 km/h (1.40 g held, 0.96 g predicted): live grip x1.30
+    log: [info] grip bonus on a wet road at 84 km/h (1.04 g held, 0.98 g predicted): live grip x1.30
     log: [info] slip on a wet road at 91 km/h (tyre slip 1.57): live grip x1.25 [1145]
-    log: [gear] C1: marker 2 (line apex 86 km/h, 6087 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x1.300
-    log: [info] Line updated: C1 +1 km/h, C2 +1 km/h
+    log: [gear] C1: marker 2 (line apex 85 km/h, 6029 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.229, braking x1.300
     log: [info] C1: your line is not used, it would make the corner slower
-    log: [info] C1: too late for the corner, braking now x0.899 (it was x2.000, the car did 45% of it)
-    log: [info] smooth line in <time>: lap 61.440 s (AI line 64.772 s)
-    log: [info] line tuned (main thread) in <time>: lap 61.258 s, 92 control points
-    log: [info] smooth line in <time>: lap 61.014 s (AI line 64.256 s)
-    log: [info] line tuned (main thread) in <time>: lap 61.014 s, 76 control points
+    log: [info] C1: too late for the corner, braking now x0.920 (it was x2.000, the car did 46% of it)
+    log: [info] C1: 72 km/h is what the car holds, not 80: speed now x0.886 (it was x1.085)
+    log: [info] smooth line in <time>: lap 65.074 s (AI line 67.637 s)
+    log: [info] line tuned (main thread) in <time>: lap 65.065 s, 92 control points
+    log: [info] smooth line in <time>: lap 64.773 s (AI line 67.276 s)
+    log: [info] line tuned (main thread) in <time>: lap 64.773 s, 76 control points
