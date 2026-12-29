@@ -532,6 +532,51 @@ do
   if f(c, pass(25, 16, 50), t0) ~= 1 then error('braking: learned from a corner taken slowly') end
   if f(c, pass(30, 14, 6), t0) ~= 1 then error('braking: learned from the last metres before the apex') end
   for k = -60, 0 do VP[300 + k] = keep[k] end
+
+  -- and down: a car that brakes less than the line asks (Road America's T5, issue 4) ends with the marker where it really
+  -- brakes, from passes that go straight on at first; missing the corner never teaches more braking
+  local L, c1 = St2.hooks.LRN, nil
+  for _, x in ipairs(St2.CORN) do
+    if not c1 and x.zsOff >= 25 and L.missed(x, { minV = 1, minK = 9, rec = {} }, 30, 5) then c1 = x end
+  end
+  local b0, soft, early, pend = c1.bmult, c1.softR, c1.early, c1.pend
+  local function real(v, share) return share * St2.model.brake(v) * St2.pal.calRatio(St2.CAL.brakeB, v) end
+  local vt = 15
+  local function drive(share, over)      -- share: what the car brakes, of the model. over: how far past the apex it stops slowing
+    local p = { minV = vt, minK = over, rec = {}, vrec = {}, hard = {}, brakeK = -c1.zsOff }
+    local v = vt
+    for k = over, -c1.zsOff, -1 do
+      p.vrec[k], p.hard[k] = v, true
+      local sn = St2.pal.SN[(c1.m + k - 1) % St2.N + 1] or 0
+      v = math.sqrt(v * v + 2 * (real(v, share) + 9.81 * sn) * 2)
+    end
+    for k = -5, 10 do p.rec[k] = 0 end
+    return p
+  end
+  c1.bmult, c1.softR, c1.early, c1.pend = 2, nil, nil, nil
+  local missed = drive(0.9, 8)
+  local a, b, d = St2.P[(c1.m - 9) % St2.N + 1], St2.P[c1.m], St2.P[(c1.m + 7) % St2.N + 1]
+  for k = -2, 6 do missed.rec[k] = 5 end
+  local one = L.missed(c1, missed, vt, 5)
+  for k = -2, 6 do missed.rec[k] = -5 end
+  if one == L.missed(c1, missed, vt, 5) then error('missed corner: outside and inside of the line are the same') end
+  if L.missed(c1, drive(0.9, 8), vt, 5) then error('missed corner: a car on the line') end
+  for k = -2, 6 do missed.rec[k] = one and 5 or -5 end
+  if L.provisional(c1, missed) then error('missed corner: it taught something') end
+  L.brakeDown(c1, missed, vt, true)
+  if c1.bmult > 1.3 then error('missed corner: braking still x' .. c1.bmult) end
+  for _ = 1, 6 do L.brakeDown(c1, drive(0.9, 0), vt, false) end
+  local want = 0.9 / require('cl_cfg').S.brakeSafety
+  if math.abs(c1.bmult / want - 1) > 0.05 then error(string.format('braking down: x%.3f, the car does x%.3f', c1.bmult, want)) end
+  c1.bmult, c1.softR = 1, nil
+  L.brakeDown(c1, drive(0.6, 0), vt, false)
+  if c1.bmult ~= 1 then error('braking down: learned from one pass') end
+  local lazy = drive(0.6, 0)
+  lazy.hard = {}
+  for _ = 1, 4 do L.brakeDown(c1, lazy, vt, false) end
+  if c1.bmult ~= 1 then error('braking down: learned from soft braking') end
+  c1.bmult, c1.softR, c1.early, c1.pend = b0, soft, early, pend
+  print('    braking learned down: from x2 to the real one after going straight on once')
 end
 
 -- Your own line is taken after two clearly faster passes in a real corner, never with the line locked nor where the car

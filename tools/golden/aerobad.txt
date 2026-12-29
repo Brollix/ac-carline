@@ -1,4 +1,5 @@
     aero bad: ClA 2.80, CdA 1.00, top speed 175 km/h
+    braking learned down: from x2 to the real one after going straight on once
     window: 63 lines, text hash 769077564
     HUD: 1 lines, text hash 990461302
 OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 736, most brake markers at once 1
@@ -37,6 +38,7 @@ OK  ks_mazda_miata: 3 laps, speed 84-288 km/h, ui lines drawn 736, most brake ma
     log: [gear] C3: marker 3 (line apex 96 km/h, 4798 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5999 rpm) | learned: corner x1.000, braking x2.000
     log: [gear] C4: marker 5 (line apex 187 km/h, 5723 rpm) | you: min 173 km/h, in gear nil | model at your min: 5 (5315 rpm) | learned: corner x1.003, braking x1.000
     log: [info] C1: your line is not used, it would make the corner slower
+    log: [info] C1: too late for the corner, braking now x0.899 (it was x2.000, the car did 45% of it)
     log: [info] smooth line in <time>: lap 59.012 s (AI line 64.278 s)
     log: [info] line tuned (main thread) in <time>: lap 58.990 s, 93 control points
     log: [info] smooth line in <time>: lap 59.012 s (AI line 61.345 s)

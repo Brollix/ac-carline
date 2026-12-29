@@ -34,6 +34,9 @@ Versions follow `MAJOR.MINOR.PATCH` while the app is pre-1.0: a new minor versio
 | Car model | A car whose downforce can't be understood starts with that of its kind instead of none, until it is measured on the first straight |
 | Line | Corner exits use the whole road where that is faster (Fuji, the hairpin of sector 2). 0.02 to 0.3 s a lap on the tracks tried |
 | Line | No more swing just after the finish line (Lausitzring: up to 13 m to the side on the straight). Where the lap closes the game can leave a gap or repeat a stretch, and the line bent to make up for it |
+| Learning | Braking is learned both ways. It only ever went up: going straight on into a big run-off (Road America T5) counted as a fast pass, and the marker came later every lap (#4). Now a missed corner moves it earlier at once, and so do two passes braking at the limit without slowing down as much as the line asks, or three braking well before it |
+| Learning | The braking learned per corner starts again once, as the old one could be too high |
+| Car model | Downforce measured from the tyres is an average of every reading, so fast corners no longer change by 20 km/h between laps |
 | Performance | While driving, the speed profile is computed on another CPU core; without that, a slice per frame |
 
 ---

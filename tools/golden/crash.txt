@@ -1,4 +1,5 @@
     car with unknown downforce, braking learned after two zones (share of the real one): 100: 1.01, 150: 1.01, 200: 1.01, 250: 0.92, 280: 0.78
+    braking learned down: from x2 to the real one after going straight on once
     window: 63 lines, text hash 593704332
     HUD: 2 lines, text hash 463747406
 OK  ks_mazda_miata: 3 laps, speed 82-288 km/h, ui lines drawn 713, most brake markers at once 1
@@ -33,6 +34,7 @@ OK  ks_mazda_miata: 3 laps, speed 82-288 km/h, ui lines drawn 713, most brake ma
     log: [gear] C1: marker 2 (line apex 73 km/h, 5187 rpm) | you: min 84 km/h, in gear nil | model at your min: 2 (5955 rpm) | learned: corner x0.905, braking x1.300 | off/spin
     log: [info] C1: crash in the corner: speed now x0.832, no upward learning for the next 2 clean passes
     log: [info] C1: your line is not used, it would make the corner slower
+    log: [info] C1: too late for the corner, braking now x0.899 (it was x2.000, the car did 45% of it)
     log: [info] smooth line in <time>: lap 61.513 s (AI line 65.097 s)
     log: [info] line tuned (main thread) in <time>: lap 61.401 s, 93 control points
     log: [info] smooth line in <time>: lap 61.011 s (AI line 64.500 s)

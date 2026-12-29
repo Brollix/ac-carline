@@ -1,4 +1,5 @@
     protected car: 1.61 g at 90 km/h, top speed 280 km/h
+    braking learned down: from x2 to the real one after going straight on once
     window: 69 lines, text hash 37440842
     HUD: 2 lines, text hash 711836022
 OK  ks_mazda_miata: 3 laps, speed 96-288 km/h, ui lines drawn 782, most brake markers at once 1
@@ -41,6 +42,7 @@ OK  ks_mazda_miata: 3 laps, speed 96-288 km/h, ui lines drawn 782, most brake ma
     log: [gear] C4: marker nil (line apex 213 km/h, 0 rpm) | you: min 203 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x1.000
     log: [gear] C1: marker nil (line apex 99 km/h, 0 rpm) | you: min 96 km/h, in gear nil | model at your min: nil (0 rpm) | learned: corner x1.003, braking x2.000
     log: [info] C1: your line is not used, it would make the corner slower
+    log: [info] C1: too late for the corner, braking now x0.898 (it was x2.000, the car did 45% of it)
     log: [info] smooth line in <time>: lap 45.452 s (AI line 47.427 s)
     log: [info] line tuned (main thread) in <time>: lap 45.255 s, 92 control points
     log: [info] smooth line in <time>: lap 45.262 s (AI line 47.248 s)
